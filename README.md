@@ -135,8 +135,8 @@ GitHub Pages on every push to `main`.
 
 | Field | Value |
 |---|---|
-| Measured | 2026-11-29T15:27:40+00:00 .. 2026-11-29T20:31:29+00:00 |
-| Sessions | `20261129T152723Z`, `20261129T203000Z` |
+| Measured | 2026-11-29T15:27:40+00:00 .. 2026-11-29T20:50:16+00:00 |
+| Sessions | `20261129T152723Z`, `20261129T203000Z`, `20261129T213000Z` |
 | Host | IngChiappini |
 | OS | Windows 10 Home 25H2 (build 26200) |
 | CPU | AMD Ryzen 5 8645HS w/ Radeon 760M Graphics |
@@ -201,11 +201,11 @@ Measured on a 144 Hz panel. All numbers below are **medians over five alternatin
 | App | Startup ms | Idle CPU % | Presents | RSS MB | GPU MB | Pixel diff % | Reason |
 |---|---|---|---|---|---|---|---|
 | guimaker | 709 [685..736] | 0.00 [0.00..0.00] | 2 [2..7] † | 164.9 [160.8..167.9] | 101.6 [101.6..101.7] | 0.00 [0.00..0.18] | not the winner (imgui wins); idle CPU 0.00%; 2 presents; RSS 164.9 MB; startup 709 ms; GPU 101.6 MB; pixel diff 0.00% vs GUIMaker; imgui wins with idle 0.00% and 2 presents. Above its own API floor `floor-wgpu23-dx12`: +240 ms startup, +0.00 pp CPU, +0 presents, +30.5 MB RSS, -240.0 MB GPU. |
-| egui-wgpu | not measured | not measured | not measured | not measured | not measured | not measured | rejected by the floor check: median startup 408 ms is more than 10 % below the fastest run of its floor `floor-wgpu22-dx12` (457 ms on dx12): the app's startup is external (PresentMon) while the floor's is its own clock, measured in another session (20261129T152723Z); re-measure the floor in the app's session before comparing. |
-| iced | 591 [587..592] | 0.00 [0.00..0.00] | 3 [3..3] † | 203.0 [202.7..203.3] | 329.2 [329.2..329.2] | 13.22 [13.22..13.22] | measured against GUIMaker; idle CPU 0.00% (+0.00 pp vs GUIMaker); 3 presents (+1 vs GUIMaker); RSS 203.0 MB (+38.1 MB vs GUIMaker); startup 591 ms (-118 ms); GPU 329.2 MB (+227.6 MB); pixel diff 13.22% vs GUIMaker. Above its own API floor `floor-wgpu22-dx12`: +129 ms startup, -0.03 pp CPU, +1 presents, +71.0 MB RSS, -12.4 MB GPU. |
+| egui-wgpu | 430 [419..439] | 0.00 [0.00..0.03] | 7 [7..7] | 239.2 [238.9..239.4] | 343.9 [343.9..343.9] | 14.43 [14.43..14.43] | measured against GUIMaker; idle CPU 0.00% (+0.00 pp vs GUIMaker); 7 presents (+5 vs GUIMaker); RSS 239.2 MB (+74.3 MB vs GUIMaker); startup 430 ms (-280 ms); GPU 343.9 MB (+242.3 MB); pixel diff 14.43% vs GUIMaker. Above its own API floor `floor-wgpu22-dx12`: -43 ms startup, -0.03 pp CPU, +5 presents, +101.0 MB RSS, +2.3 MB GPU. |
+| iced | 591 [587..592] | 0.00 [0.00..0.00] | 3 [3..3] † | 203.0 [202.7..203.3] | 329.2 [329.2..329.2] | 13.22 [13.22..13.22] | measured against GUIMaker; idle CPU 0.00% (+0.00 pp vs GUIMaker); 3 presents (+1 vs GUIMaker); RSS 203.0 MB (+38.1 MB vs GUIMaker); startup 591 ms (-118 ms); GPU 329.2 MB (+227.6 MB); pixel diff 13.22% vs GUIMaker. Above its own API floor `floor-wgpu22-dx12`: +119 ms startup, -0.03 pp CPU, +1 presents, +64.8 MB RSS, -12.4 MB GPU. |
 | imgui | 505 [502..569] | 0.00 [0.00..0.03] | 2 [2..2] † | 214.9 [214.7..216.5] | 218.1 [213.9..222.2] | 24.64 [24.61..24.64] | winner (the one rule, PROTOCOL.md section 4.1); idle CPU 0.00% (+0.00 pp vs GUIMaker); 2 presents (+0 vs GUIMaker); RSS 214.9 MB (+50.0 MB vs GUIMaker); startup 505 ms (-204 ms); GPU 218.1 MB (+116.4 MB); pixel diff 24.64% vs GUIMaker. Above its own API floor `floor-wgpu-dx12`: +14 ms startup, +0.00 pp CPU, +0 presents, +9.5 MB RSS, +4.2 MB GPU. |
 | **floor-wgpu23-dx12** (floor) | 469 [456..508] | 0.00 [0.00..0.03] | 2 [2..2] † | 134.4 [134.1..142.6] | 341.6 [341.6..341.6] | 94.48 [94.47..94.48] | raw-API floor (clear-only, no UI or text); idle 0.00%, n/a presents, RSS 134.4 MB, pixel diff 94.48% vs GUIMaker. |
-| **floor-wgpu22-dx12** (floor) | 462 [457..543] | 0.03 [0.00..0.03] | 2 [2..2] † | 132.0 [131.8..141.5] | 341.6 [341.6..341.6] | 94.48 [94.47..94.48] | raw-API floor (clear-only, no UI or text); idle 0.03%, n/a presents, RSS 132.0 MB, pixel diff 94.48% vs GUIMaker. |
+| **floor-wgpu22-dx12** (floor) | 472 [464..500] | 0.03 [0.00..0.03] | 2 [2..2] † | 138.2 [138.1..138.3] | 341.6 [341.6..341.6] | 94.47 [94.47..94.47] | raw-API floor (clear-only, no UI or text); idle 0.03%, n/a presents, RSS 138.2 MB, pixel diff 94.47% vs GUIMaker. |
 | **floor-wgpu-dx12** (floor) | 491 [476..525] | 0.00 [0.00..0.03] | 2 [2..2] † | 205.5 [205.4..213.7] | 213.9 [213.9..213.9] | 94.48 [94.47..94.48] | raw-API floor (clear-only, no UI or text); idle 0.00%, n/a presents, RSS 205.5 MB, pixel diff 94.48% vs GUIMaker. |
 
 #### DX12 / wgpu - idle 30 s tail (top thread named)
@@ -258,8 +258,8 @@ Each app minus the clear-only floor built with the **same wgpu (or glow) version
 | App | Own floor | Δ Startup ms | Δ Idle CPU pp | Δ Presents | Δ RSS MB | Δ GPU MB |
 |---|---|---|---|---|---|---|
 | guimaker | `floor-wgpu23-dx12` | +240 | +0.00 | +0 | +30.5 | -240.0 |
-| egui-wgpu | `floor-wgpu22-dx12` | not measured | not measured | not measured | not measured | not measured |
-| iced | `floor-wgpu22-dx12` | +129 | -0.03 | +1 | +71.0 | -12.4 |
+| egui-wgpu | `floor-wgpu22-dx12` | -43 | -0.03 | +5 | +101.0 | +2.3 |
+| iced | `floor-wgpu22-dx12` | +119 | -0.03 | +1 | +64.8 | -12.4 |
 | imgui | `floor-wgpu-dx12` | +14 | +0.00 | +0 | +9.5 | +4.2 |
 
 #### OpenGL
@@ -280,7 +280,7 @@ Each app minus the clear-only floor built with the **same wgpu (or glow) version
 | `floor-wgpu23-dx12` | dx12 | wgpu 23.0.1 | 469 [456..508] | 0.00 [0.00..0.03] | 2 [2..2] † | 134.4 [134.1..142.6] | 341.6 [341.6..341.6] | 94.48 [94.47..94.48] | raw-API floor (clear-only, no UI or text); idle 0.00%, n/a presents, RSS 134.4 MB, pixel diff 94.48% vs GUIMaker. |
 | `floor-wgpu23-gl` | gl | wgpu 23.0.1 | 265 [253..291] | 0.00 [0.00..0.03] | 2 [2..2] † | 126.8 [126.6..128.9] | 65.9 [65.9..65.9] | 94.48 [94.48..94.48] | raw-API floor (clear-only, no UI or text); idle 0.00%, n/a presents, RSS 126.8 MB, pixel diff 94.48% vs GUIMaker. |
 | `floor-wgpu22-vulkan` | vulkan | wgpu 22.1.0 | 524 [516..531] | 0.03 [0.00..0.09] | 2 [2..2] † | 184.8 [184.7..184.9] | 90.3 [75.7..98.6] | 94.48 [94.47..94.48] | raw-API floor (clear-only, no UI or text); idle 0.03%, n/a presents, RSS 184.8 MB, pixel diff 94.48% vs GUIMaker. |
-| `floor-wgpu22-dx12` | dx12 | wgpu 22.1.0 | 462 [457..543] | 0.03 [0.00..0.03] | 2 [2..2] † | 132.0 [131.8..141.5] | 341.6 [341.6..341.6] | 94.48 [94.47..94.48] | raw-API floor (clear-only, no UI or text); idle 0.03%, n/a presents, RSS 132.0 MB, pixel diff 94.48% vs GUIMaker. |
+| `floor-wgpu22-dx12` | dx12 | wgpu 22.1.0 | 472 [464..500] | 0.03 [0.00..0.03] | 2 [2..2] † | 138.2 [138.1..138.3] | 341.6 [341.6..341.6] | 94.47 [94.47..94.47] | raw-API floor (clear-only, no UI or text); idle 0.03%, n/a presents, RSS 138.2 MB, pixel diff 94.47% vs GUIMaker. |
 | `floor-wgpu22-gl` | gl | wgpu 22.1.0 | not measured | not measured | not measured | not measured | not measured | not measured | not measured in this session. |
 | `floor-wgpu-vulkan` | vulkan | wgpu 29.0.4 | 532 [519..565] | 0.00 [0.00..0.03] | 2 [2..2] † | 186.8 [186.8..187.0] | 267.9 [261.6..280.5] | 94.48 [94.46..94.48] | raw-API floor (clear-only, no UI or text); idle 0.00%, n/a presents, RSS 186.8 MB, pixel diff 94.48% vs GUIMaker. |
 | `floor-wgpu-dx12` | dx12 | wgpu 29.0.4 | 491 [476..525] | 0.00 [0.00..0.03] | 2 [2..2] † | 205.5 [205.4..213.7] | 213.9 [213.9..213.9] | 94.48 [94.47..94.48] | raw-API floor (clear-only, no UI or text); idle 0.00%, n/a presents, RSS 205.5 MB, pixel diff 94.48% vs GUIMaker. |
@@ -291,9 +291,7 @@ Each app minus the clear-only floor built with the **same wgpu (or glow) version
 
 No app may start below its own raw-API floor (same tier, same wgpu/glow version). A cell whose median startup is more than 10 % below the fastest run of its floor means the app's clock starts too late; it is not a win. Such a cell is rejected: it is listed here and never enters a table or a winner. The 10 % is measured, not chosen: the same GUIMaker binary's median startup spans 485..520 ms across the scenarios of one session. The floors create instance, window, surface, adapter and device in sequence, so an engine that overlaps them (GUIMaker's GPU probe thread) may land inside that band, never far below it.
 
-| Scenario | Tier | App | Rejected because |
-|---|---|---|---|
-| idle6 | dx12 | egui-wgpu | median startup 408 ms is more than 10 % below the fastest run of its floor `floor-wgpu22-dx12` (457 ms on dx12): the app's startup is external (PresentMon) while the floor's is its own clock, measured in another session (20261129T152723Z); re-measure the floor in the app's session before comparing |
+Every measured cell passes.
 
 ### Best backend per library on this OS
 
@@ -303,7 +301,7 @@ Chosen from each library's idle-6 s cells on every measured tier. One rule picks
 |---|---|---|---|---|---|---|
 | `guimaker` | vulkan | 0.00 [0.00..0.03] | 2 [2..2] † | 520 [498..888] | 222.0 [221.1..222.9] | best of the measured tiers (vulkan, dx12, gl) by the one rule (PROTOCOL.md section 4.1); chosen from the JSON. |
 | `egui` | gl | 0.00 [0.00..0.03] | 5 [5..6] † | 249 [232..258] | 135.6 [135.4..135.7] | best of the measured tiers (gl) by the one rule (PROTOCOL.md section 4.1); chosen from the JSON. |
-| `egui-wgpu` | vulkan | 0.03 [0.00..0.06] | 15 [15..15] | 473 [470..477] | 324.2 [324.1..324.3] | best of the measured tiers (vulkan) by the one rule (PROTOCOL.md section 4.1); chosen from the JSON. Not a candidate: dx12 (rejected by the floor check). |
+| `egui-wgpu` | dx12 | 0.00 [0.00..0.03] | 7 [7..7] | 430 [419..439] | 239.2 [238.9..239.4] | best of the measured tiers (vulkan, dx12) by the one rule (PROTOCOL.md section 4.1); chosen from the JSON. |
 | `iced` | vulkan | 0.00 [0.00..0.00] | 3 [3..3] † | 536 [527..551] | 209.9 [209.7..210.2] | best of the measured tiers (vulkan, dx12) by the one rule (PROTOCOL.md section 4.1); chosen from the JSON. |
 | `slint` | gl | 0.00 [0.00..0.03] | 1 [1..1] † | 259 [254..292] | 132.6 [132.3..134.0] | best of the measured tiers (gl) by the one rule (PROTOCOL.md section 4.1); chosen from the JSON. |
 | `imgui` | dx12 | 0.00 [0.00..0.03] | 2 [2..2] † | 505 [502..569] | 214.9 [214.7..216.5] | best of the measured tiers (vulkan, dx12) by the one rule (PROTOCOL.md section 4.1); chosen from the JSON. |
@@ -311,7 +309,7 @@ Chosen from each library's idle-6 s cells on every measured tier. One rule picks
 | `floor-wgpu23-dx12` | dx12 | 0.00 [0.00..0.03] | 2 [2..2] † | 469 [456..508] | 134.4 [134.1..142.6] | floor measured only on dx12. |
 | `floor-wgpu23-gl` | gl | 0.00 [0.00..0.03] | 2 [2..2] † | 265 [253..291] | 126.8 [126.6..128.9] | floor measured only on gl. |
 | `floor-wgpu22-vulkan` | vulkan | 0.03 [0.00..0.09] | 2 [2..2] † | 524 [516..531] | 184.8 [184.7..184.9] | floor measured only on vulkan. |
-| `floor-wgpu22-dx12` | dx12 | 0.03 [0.00..0.03] | 2 [2..2] † | 462 [457..543] | 132.0 [131.8..141.5] | floor measured only on dx12. |
+| `floor-wgpu22-dx12` | dx12 | 0.03 [0.00..0.03] | 2 [2..2] † | 472 [464..500] | 138.2 [138.1..138.3] | floor measured only on dx12. |
 | `floor-wgpu22-gl` | not measured | not measured | not measured | not measured | not measured | not measured. |
 | `floor-wgpu-vulkan` | vulkan | 0.00 [0.00..0.03] | 2 [2..2] † | 532 [519..565] | 186.8 [186.8..187.0] | floor measured only on vulkan. |
 | `floor-wgpu-dx12` | dx12 | 0.00 [0.00..0.03] | 2 [2..2] † | 491 [476..525] | 205.5 [205.4..213.7] | floor measured only on dx12. |
