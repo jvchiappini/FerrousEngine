@@ -9,7 +9,7 @@
 
 use std::io::Write;
 use std::sync::{
-    atomic::{AtomicU64, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
     Arc,
 };
 use std::time::{Duration, Instant};
@@ -33,27 +33,64 @@ struct CompareApp {
     started: Instant,
     seconds: f64,
     frames: Arc<AtomicU64>,
+    text_chars: Arc<AtomicU64>,
+    // Typing diagnostics (Phase 9D Part A): key/text events egui received,
+    // whether the OS window had focus, and whether the field held focus.
+    key_events: Arc<AtomicU64>,
+    window_focused: Arc<AtomicBool>,
+    field_focused: Arc<AtomicBool>,
+    // Where egui saw pointer presses, and where the field was (logical px).
+    clicks: Arc<std::sync::Mutex<String>>,
     bench_input: String,
     menu_open: bool,
     show_fallback_text: bool,
 }
 
 impl CompareApp {
-    fn new(seconds: f64, show_fallback_text: bool) -> Self {
+    /// `started` is taken on the first line of `main`, the same origin as
+    /// every other bench app and the raw-API floors. eframe calls this
+    /// constructor only after the window and the GPU context exist, so a clock
+    /// started here hides the whole platform startup.
+    fn new(started: Instant, seconds: f64, show_fallback_text: bool) -> Self {
         let frames = Arc::new(AtomicU64::new(0));
+        let text_chars = Arc::new(AtomicU64::new(0));
+        let key_events = Arc::new(AtomicU64::new(0));
+        let window_focused = Arc::new(AtomicBool::new(false));
+        let field_focused = Arc::new(AtomicBool::new(false));
+        let clicks = Arc::new(std::sync::Mutex::new(String::new()));
         // A watchdog, because eframe's idle repaint is not guaranteed to fire
         // the close request when the window has no input.
         let counter = Arc::clone(&frames);
+        let chars = Arc::clone(&text_chars);
+        let keys = Arc::clone(&key_events);
+        let window = Arc::clone(&window_focused);
+        let field = Arc::clone(&field_focused);
+        let click_log = Arc::clone(&clicks);
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_secs_f64(seconds));
             println!("frames {}", counter.load(Ordering::Relaxed));
+            println!("bench_text_chars {}", chars.load(Ordering::Relaxed));
+            println!("bench_key_events {}", keys.load(Ordering::Relaxed));
+            println!(
+                "bench_window_focused {}",
+                u8::from(window.load(Ordering::Relaxed))
+            );
+            println!("bench_focused {}", u8::from(field.load(Ordering::Relaxed)));
+            if let Ok(log) = click_log.lock() {
+                println!("bench_clicks {}", log);
+            }
             let _ = std::io::stdout().flush();
             std::process::exit(0);
         });
         Self {
-            started: Instant::now(),
+            started,
             seconds,
             frames,
+            text_chars,
+            key_events,
+            window_focused,
+            field_focused,
+            clicks,
             bench_input: String::new(),
             menu_open: false,
             show_fallback_text,
@@ -88,7 +125,22 @@ impl CompareApp {
                     let edit = egui::TextEdit::singleline(&mut self.bench_input)
                         .desired_width(320.0)
                         .text_color(TEXT);
-                    ui.add_sized([320.0, 36.0], edit);
+                    let field = ui.add_sized([320.0, 36.0], edit);
+                    self.field_focused
+                        .store(field.has_focus(), Ordering::Relaxed);
+                    if self.frames.load(Ordering::Relaxed) == 2 {
+                        if let Ok(mut log) = self.clicks.lock() {
+                            log.push_str(&format!(
+                                "field[{:.0},{:.0}..{:.0},{:.0}] screen[{:.0}x{:.0}] ",
+                                field.rect.min.x,
+                                field.rect.min.y,
+                                field.rect.max.x,
+                                field.rect.max.y,
+                                ctx.screen_rect().width(),
+                                ctx.screen_rect().height()
+                            ));
+                        }
+                    }
                     ui.add_space(20.0);
                     let (rect, response) =
                         ui.allocate_exact_size(Vec2::new(140.0, 36.0), egui::Sense::click());
@@ -106,7 +158,11 @@ impl CompareApp {
                     ui.add_space(20.0);
                     let (menu_rect, menu_response) =
                         ui.allocate_exact_size(Vec2::new(140.0, 36.0), egui::Sense::click());
-                    let menu_bg = if menu_response.hovered() { BORDER } else { RAISED };
+                    let menu_bg = if menu_response.hovered() {
+                        BORDER
+                    } else {
+                        RAISED
+                    };
                     ui.painter().rect_filled(menu_rect, 8.0, menu_bg);
                     ui.painter()
                         .rect_stroke(menu_rect, 8.0, Stroke::new(1.0, BORDER));
@@ -125,10 +181,7 @@ impl CompareApp {
 
         if self.menu_open {
             egui::Area::new(egui::Id::new("bench_menu"))
-                .fixed_pos(egui::pos2(
-                    540.0,
-                    ctx.screen_rect().height() - 176.0,
-                ))
+                .fixed_pos(egui::pos2(540.0, ctx.screen_rect().height() - 176.0))
                 .show(ctx, |ui| {
                     egui::Frame::none()
                         .fill(CARD)
@@ -148,6 +201,37 @@ impl CompareApp {
 impl eframe::App for CompareApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         let frame = self.frames.fetch_add(1, Ordering::Relaxed) + 1;
+        let (keys, window_focused) = ctx.input(|input| {
+            let keys = input
+                .events
+                .iter()
+                .filter(|event| {
+                    matches!(
+                        event,
+                        egui::Event::Text(_) | egui::Event::Key { pressed: true, .. }
+                    )
+                })
+                .count() as u64;
+            (keys, input.focused)
+        });
+        self.key_events.fetch_add(keys, Ordering::Relaxed);
+        ctx.input(|input| {
+            for event in &input.events {
+                if let egui::Event::PointerButton { pos, pressed, .. } = event {
+                    if let Ok(mut log) = self.clicks.lock() {
+                        log.push_str(&format!(
+                            "{}@{:.0},{:.0}/f{}/ppp{:.2} ",
+                            if *pressed { "down" } else { "up" },
+                            pos.x,
+                            pos.y,
+                            frame,
+                            input.pixels_per_point
+                        ));
+                    }
+                }
+            }
+        });
+        self.window_focused.store(window_focused, Ordering::Relaxed);
         if frame == 1 {
             println!(
                 "startup_ms {}",
@@ -156,9 +240,11 @@ impl eframe::App for CompareApp {
             println!("bench_ready");
         }
 
-        if self.started.elapsed().as_secs_f64() >= self.seconds {
-            ctx.send_viewport_cmd(egui::viewport::ViewportCommand::Close);
-        } else if frame == 1 {
+        // The watchdog thread is the only exit, so its report (frames, text
+        // and typing diagnostics) always prints. A viewport `Close` here raced
+        // it: with a focused field the caret repaints, the close won and the
+        // process exited without the report.
+        if frame == 1 && self.started.elapsed().as_secs_f64() < self.seconds {
             // One wake at the end, not a continuous repaint: the idle window
             // must present no frames between the first and the closing frame.
             let remaining = self.seconds - self.started.elapsed().as_secs_f64();
@@ -166,23 +252,19 @@ impl eframe::App for CompareApp {
         }
 
         egui::CentralPanel::default()
-            .frame(
-                egui::Frame::none()
-                    .fill(PAGE)
-                    .inner_margin(Margin {
-                        left: 28.0,
-                        right: 28.0,
-                        top: 18.0,
-                        bottom: 18.0,
-                    }),
-            )
+            .frame(egui::Frame::none().fill(PAGE).inner_margin(Margin {
+                left: 28.0,
+                right: 28.0,
+                top: 18.0,
+                bottom: 18.0,
+            }))
             .show(ctx, |ui| start_screen(ui));
 
         self.bench_strip(ctx);
+        self.text_chars
+            .store(self.bench_input.chars().count() as u64, Ordering::Relaxed);
     }
 }
-
-
 
 fn start_screen(ui: &mut egui::Ui) {
     // 1. Wrapping header: brand + tagline left, links right.
@@ -230,11 +312,7 @@ fn start_screen(ui: &mut egui::Ui) {
 
     ui.add_space(8.0);
     ui.horizontal(|ui| {
-        ui.label(
-            RichText::new("FerrousEngine 0.1")
-                .size(12.0)
-                .color(FAINT),
-        );
+        ui.label(RichText::new("FerrousEngine 0.1").size(12.0).color(FAINT));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.label(RichText::new("Apache-2.0").size(12.0).color(FAINT));
         });
@@ -269,11 +347,7 @@ fn card(ui: &mut egui::Ui, n: usize) {
             ui.set_min_width(ui.available_width());
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
-                    ui.label(
-                        RichText::new(format!("Project {n}"))
-                            .size(15.0)
-                            .color(TEXT),
-                    );
+                    ui.label(RichText::new(format!("Project {n}")).size(15.0).color(TEXT));
                     ui.label(RichText::new("Edited recently").size(12.0).color(MUTED));
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -285,12 +359,7 @@ fn card(ui: &mut egui::Ui, n: usize) {
 }
 
 fn new_project_form(ui: &mut egui::Ui) {
-    ui.label(
-        RichText::new("New project")
-            .size(18.0)
-            .strong()
-            .color(TEXT),
-    );
+    ui.label(RichText::new("New project").size(18.0).strong().color(TEXT));
     ui.add_space(4.0);
     ui.label(
         RichText::new(
@@ -349,6 +418,9 @@ fn parse_arg(name: &str) -> Option<String> {
 }
 
 fn main() -> eframe::Result<()> {
+    // Startup origin: the first line of `main`, like every bench app.
+    let started = Instant::now();
+    let resizable = std::env::args().any(|arg| arg == "--resizable");
     let seconds = parse_arg("--seconds")
         .and_then(|value| value.parse().ok())
         .unwrap_or(8.0);
@@ -361,7 +433,7 @@ fn main() -> eframe::Result<()> {
         viewport: egui::ViewportBuilder::default()
             .with_title("guimaker-compare-egui-wgpu")
             .with_inner_size([1280.0, 800.0])
-            .with_resizable(false),
+            .with_resizable(resizable),
         renderer: eframe::Renderer::Wgpu,
         vsync: true,
         multisampling: 0,
@@ -404,7 +476,7 @@ fn main() -> eframe::Result<()> {
             cc.egui_ctx.set_visuals(visuals);
 
             let app: Box<dyn eframe::App> =
-                Box::new(CompareApp::new(seconds, fonts == "default"));
+                Box::new(CompareApp::new(started, seconds, fonts == "default"));
             Ok(app)
         }),
     )

@@ -1,0 +1,11 @@
+{
+  "library": "egui-wgpu",
+  "run": 5,
+  "scenario": "idle30",
+  "tier": "dx12",
+  "session_id": "20261129T152723Z",
+  "error": "no presented frame and no self-report (the app failed to start)",
+  "rejected": true,
+  "measured": false,
+  "app_err_tail": "Error: Wgpu(CreateSurfaceError(CreateSurfaceError { inner: Hal(FailedToCreateSurfaceForAnyBackend({})) }))\n"
+}

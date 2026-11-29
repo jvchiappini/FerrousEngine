@@ -1,0 +1,241 @@
+{
+  "library": "imgui",
+  "run": 1,
+  "scenario": "hover_body",
+  "tier": "vulkan",
+  "session_id": "20261129T152723Z",
+  "measured_at": "2026-11-29T17:03:28+00:00",
+  "floor": false,
+  "floor_library": "floor-wgpu-vulkan",
+  "mode": "hover_body",
+  "startup_ms": 509.542,
+  "startup_ms_self": 525.886,
+  "startup_source": "presentmon",
+  "idle_cpu_pct": 0.845,
+  "tail_cpu_pct": 0.845,
+  "hover_cpu_pct": 0.845,
+  "button_cpu_pct": null,
+  "typing_cpu_pct": null,
+  "typing_chars": 0,
+  "bench_text_chars": null,
+  "bench_focused": null,
+  "frames": 586,
+  "frames_total": 586,
+  "interaction_frames": null,
+  "interaction_window_ms": null,
+  "frames_external": 586,
+  "frames_self": 589,
+  "frames_source": "presentmon",
+  "idle_frames": 586,
+  "top_threads_cpu": [
+    [
+      33920,
+      0.25
+    ],
+    [
+      33536,
+      0.171875
+    ],
+    [
+      36540,
+      0.015625
+    ],
+    [
+      32544,
+      0.0
+    ],
+    [
+      29896,
+      0.0
+    ]
+  ],
+  "threads": [
+    {
+      "tid": 33920,
+      "name": "main",
+      "module": "guimaker-compare-imgui.exe",
+      "kind": "",
+      "display": "tid 33920 main (guimaker-compare-imgui.exe)",
+      "cpu_seconds": 0.25,
+      "cpu_pct": 0.501,
+      "wakeups_per_s": null
+    },
+    {
+      "tid": 33536,
+      "name": "",
+      "module": "nvoglv64.dll",
+      "kind": "driver",
+      "display": "tid 33536 nvoglv64.dll (driver)",
+      "cpu_seconds": 0.171875,
+      "cpu_pct": 0.345,
+      "wakeups_per_s": null
+    },
+    {
+      "tid": 36540,
+      "name": "",
+      "module": "amdxx64.dll",
+      "kind": "",
+      "display": "tid 36540 amdxx64.dll",
+      "cpu_seconds": 0.015625,
+      "cpu_pct": 0.031,
+      "wakeups_per_s": null
+    },
+    {
+      "tid": 32544,
+      "name": "",
+      "module": "ntdll.dll",
+      "kind": "system",
+      "display": "tid 32544 ntdll.dll (system)",
+      "cpu_seconds": 0.0,
+      "cpu_pct": 0.0,
+      "wakeups_per_s": null
+    },
+    {
+      "tid": 29896,
+      "name": "",
+      "module": "ntdll.dll",
+      "kind": "system",
+      "display": "tid 29896 ntdll.dll (system)",
+      "cpu_seconds": 0.0,
+      "cpu_pct": 0.0,
+      "wakeups_per_s": null
+    },
+    {
+      "tid": 17900,
+      "name": "",
+      "module": "ntdll.dll",
+      "kind": "system",
+      "display": "tid 17900 ntdll.dll (system)",
+      "cpu_seconds": 0.0,
+      "cpu_pct": 0.0,
+      "wakeups_per_s": null
+    },
+    {
+      "tid": 22984,
+      "name": "",
+      "module": "guimaker-compare-imgui.exe",
+      "kind": "",
+      "display": "tid 22984 guimaker-compare-imgui.exe",
+      "cpu_seconds": 0.0,
+      "cpu_pct": 0.0,
+      "wakeups_per_s": null
+    },
+    {
+      "tid": 20912,
+      "name": "",
+      "module": "CRYPT32.dll",
+      "kind": "",
+      "display": "tid 20912 CRYPT32.dll",
+      "cpu_seconds": 0.0,
+      "cpu_pct": 0.0,
+      "wakeups_per_s": null
+    }
+  ],
+  "thread_names": {
+    "33920": "tid 33920 main (guimaker-compare-imgui.exe)",
+    "32544": "tid 32544 ntdll.dll (system)",
+    "29896": "tid 29896 ntdll.dll (system)",
+    "17900": "tid 17900 ntdll.dll (system)",
+    "22984": "tid 22984 guimaker-compare-imgui.exe",
+    "20912": "tid 20912 CRYPT32.dll",
+    "37772": "tid 37772 graphics-hook64.dll",
+    "19216": "tid 19216 ow-graphics-hook64.dll",
+    "19156": "tid 19156 nvoglv64.dll (driver)",
+    "20284": "tid 20284 graphics-hook64.dll",
+    "22684": "tid 22684 ow-graphics-hook64.dll",
+    "31340": "tid 31340 combase.dll",
+    "36008": "tid 36008 ntdll.dll (system)",
+    "16912": "tid 16912 ntdll.dll (system)",
+    "26288": "tid 26288 nvoglv64.dll (driver)",
+    "5860": "tid 5860 nvoglv64.dll (driver)",
+    "28332": "tid 28332 nvoglv64.dll (driver)",
+    "14152": "tid 14152 nvoglv64.dll (driver)",
+    "26384": "tid 26384 nvoglv64.dll (driver)",
+    "21084": "tid 21084 nvwgf2umx.dll (driver)",
+    "35240": "tid 35240 nvwgf2umx.dll (driver)",
+    "26468": "tid 26468 nvwgf2umx.dll (driver)",
+    "26728": "tid 26728 D3D Background Thread 0 (ucrtbase.dll)",
+    "32376": "tid 32376 D3D Background Thread 1 (ucrtbase.dll)",
+    "26092": "tid 26092 D3D Background Thread 2 (ucrtbase.dll)",
+    "24300": "tid 24300 D3D Background Thread 3 (ucrtbase.dll)",
+    "15248": "tid 15248 nvwgf2umx.dll (driver)",
+    "17756": "tid 17756 amdxx64.dll",
+    "38780": "tid 38780 amdxx64.dll",
+    "30616": "tid 30616 amdxx64.dll",
+    "22164": "tid 22164 amdxx64.dll",
+    "38400": "tid 38400 amdxx64.dll",
+    "5676": "tid 5676 amdxx64.dll",
+    "25688": "tid 25688 amdxx64.dll",
+    "18440": "tid 18440 amdxx64.dll",
+    "28256": "tid 28256 amdxx64.dll",
+    "17968": "tid 17968 amdxx64.dll",
+    "11936": "tid 11936 amdxx64.dll",
+    "36540": "tid 36540 amdxx64.dll",
+    "33536": "tid 33536 nvoglv64.dll (driver)",
+    "20040": "tid 20040 nvwgf2umx.dll (driver)",
+    "11952": "tid 11952 nvwgf2umx.dll (driver)",
+    "1164": "tid 1164 ntdll.dll (system)",
+    "34896": "tid 34896 amdihk64.dll"
+  },
+  "tail_top_thread": null,
+  "wakeups_per_s": null,
+  "wakeups_source": "unavailable",
+  "gpu_bytes": 292114432,
+  "gpu_source": "pdh-gpu-process-memory",
+  "rss_bytes": 199319552,
+  "wall_seconds": 15.026,
+  "hover_moves": 691,
+  "ui_thread_id": 33920,
+  "ui_thread_cpu_seconds": 0.25,
+  "pixel_diff": {
+    "comparable": true,
+    "note": "",
+    "width": 1618,
+    "height": 1047,
+    "sampled_pixels": 211756,
+    "mean_abs_channel_diff": 7.841,
+    "changed_pixel_ratio": 0.2464
+  },
+  "capture_ok": true,
+  "capture_nonblack_ratio": 0.981,
+  "backend": "vulkan",
+  "present_mode": "Hardware Composed: Independent Flip",
+  "presentmon_present_modes": [
+    "Hardware Composed: Independent Flip",
+    "Composed: Flip"
+  ],
+  "presentmon_sync_intervals": [
+    1
+  ],
+  "presentmon_sync_counts": {
+    "1": 586
+  },
+  "presentmon_present_runtime": [
+    "DXGI"
+  ],
+  "presentmon_frames_not_sync1": 0,
+  "presentmon_fps": 142.51,
+  "presentmon_frame_time_ms": 7.017,
+  "vsync_ok": true,
+  "vsync_issue": null,
+  "display_refresh_hz": 144.0,
+  "hover_button_expected": null,
+  "interaction_ok": true,
+  "interaction_issue": null,
+  "interaction_unverified": null,
+  "present_source": "presentmon",
+  "fonts": "roboto",
+  "versions": {
+    "imgui": "0.12.0",
+    "imgui-wgpu": "0.28.0",
+    "imgui-winit-support": "0.13.0",
+    "wgpu": "29.0.4",
+    "winit": "0.30.13"
+  },
+  "memory": null,
+  "features": {},
+  "reason": "measured against GUIMaker; idle CPU 0.83% (+0.74 pp vs GUIMaker); 586 presents (+571 vs GUIMaker); RSS 190.1 MB (-32.1 MB vs GUIMaker); startup 515 ms (+26 ms); GPU 278.6 MB (+182.6 MB); pixel diff 24.64% vs GUIMaker.",
+  "winner": "guimaker",
+  "exit_code": 0,
+  "overhead": null
+}

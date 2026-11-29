@@ -16,7 +16,9 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 
-use iced::widget::{button, column, container, horizontal_space, row, stack, text, text_input, Space};
+use iced::widget::{
+    button, column, container, horizontal_space, row, stack, text, text_input, Space,
+};
 use iced::{Alignment, Background, Border, Color, Element, Length, Padding, Task, Theme};
 
 const ROBOTO: &[u8] = include_bytes!("../../../../assets/fonts/Roboto-Regular.ttf");
@@ -76,9 +78,59 @@ const ACCENT: Color = Color {
     a: 1.0,
 };
 
+/// A 1x1 transparent widget whose `draw` runs once per real redraw.
+///
+/// iced calls `view()` only after a message, not after a resize (it re-lays out
+/// the cached tree), so counting `view()` calls missed every resize redraw and
+/// reported 1 frame for a window that did repaint. This counts what iced draws.
+struct FrameProbe(Arc<AtomicU64>);
+
+impl<Message, Theme, Renderer> iced::advanced::Widget<Message, Theme, Renderer> for FrameProbe
+where
+    Renderer: iced::advanced::Renderer,
+{
+    fn size(&self) -> iced::Size<Length> {
+        iced::Size::new(Length::Fixed(1.0), Length::Fixed(1.0))
+    }
+
+    fn layout(
+        &self,
+        _tree: &mut iced::advanced::widget::Tree,
+        _renderer: &Renderer,
+        _limits: &iced::advanced::layout::Limits,
+    ) -> iced::advanced::layout::Node {
+        iced::advanced::layout::Node::new(iced::Size::new(1.0, 1.0))
+    }
+
+    fn draw(
+        &self,
+        _tree: &iced::advanced::widget::Tree,
+        _renderer: &mut Renderer,
+        _theme: &Theme,
+        _style: &iced::advanced::renderer::Style,
+        _layout: iced::advanced::Layout<'_>,
+        _cursor: iced::advanced::mouse::Cursor,
+        _viewport: &iced::Rectangle,
+    ) {
+        self.0.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+impl<'a, Message, Theme, Renderer> From<FrameProbe> for Element<'a, Message, Theme, Renderer>
+where
+    Renderer: iced::advanced::Renderer + 'a,
+{
+    fn from(probe: FrameProbe) -> Self {
+        Element::new(probe)
+    }
+}
+
 struct App {
     started: Instant,
+    /// `view()` calls; only used to print startup on the first one.
     frames: Arc<AtomicU64>,
+    /// Real redraws, counted by `FrameProbe`; reported as `frames`.
+    drawn: Arc<AtomicU64>,
     bench_input: String,
     menu_open: bool,
     show_fallback_text: bool,
@@ -394,13 +446,11 @@ fn new_project_form() -> Element<'static, Message> {
 }
 
 fn footer() -> Element<'static, Message> {
-    container(
-        row![
-            text("FerrousEngine 0.1").size(12).style(tc(FAINT)),
-            horizontal_space(),
-            text("Apache-2.0").size(12).style(tc(FAINT)),
-        ],
-    )
+    container(row![
+        text("FerrousEngine 0.1").size(12).style(tc(FAINT)),
+        horizontal_space(),
+        text("Apache-2.0").size(12).style(tc(FAINT)),
+    ])
     .width(Length::Fill)
     .into()
 }
@@ -448,6 +498,8 @@ fn view(state: &App) -> Element<'_, Message> {
     if state.menu_open {
         layers.push(bench_menu());
     }
+    // Topmost layer, so the stack always draws it.
+    layers.push(FrameProbe(Arc::clone(&state.drawn)).into());
     stack(layers).into()
 }
 
@@ -456,6 +508,11 @@ fn parse_arg(name: &str) -> Option<String> {
 }
 
 pub fn main() -> iced::Result {
+    // Startup origin: the first line of `main`, like every bench app. iced
+    // calls the boot closure below later, so a clock started there would not
+    // cover the same work as the other apps and the floors.
+    let started = Instant::now();
+    let resizable = std::env::args().any(|arg| arg == "--resizable");
     let seconds = parse_arg("--seconds")
         .and_then(|value| value.parse().ok())
         .unwrap_or(8.0);
@@ -467,7 +524,7 @@ pub fn main() -> iced::Result {
     let mut application = iced::application("guimaker-compare-iced", update, view)
         .theme(|_| Theme::Dark)
         .window_size(iced::Size::new(1280.0, 800.0))
-        .resizable(false)
+        .resizable(resizable)
         .antialiasing(true);
     if fonts != "default" {
         application = application
@@ -475,25 +532,29 @@ pub fn main() -> iced::Result {
             .default_font(iced::Font::with_name("Roboto"));
     }
     application.run_with(move || {
-            let frames = Arc::new(AtomicU64::new(0));
-            let counter = Arc::clone(&frames);
-            // A watchdog: iced has no global exit, and an idle window must not
-            // be kept awake just to observe the clock.
-            std::thread::spawn(move || {
-                std::thread::sleep(Duration::from_secs_f64(seconds));
-                println!("frames {}", counter.load(Ordering::Relaxed));
-                let _ = std::io::stdout().flush();
-                std::process::exit(0);
-            });
-            (
-                App {
-                    started: Instant::now(),
-                    frames,
-                    bench_input: String::new(),
-                    menu_open: false,
-                    show_fallback_text: fonts == "default",
-                },
-                Task::none(),
-            )
-        })
+        let frames = Arc::new(AtomicU64::new(0));
+        let drawn = Arc::new(AtomicU64::new(0));
+        let counter = Arc::clone(&drawn);
+        let views = Arc::clone(&frames);
+        // A watchdog: iced has no global exit, and an idle window must not
+        // be kept awake just to observe the clock.
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs_f64(seconds));
+            println!("frames {}", counter.load(Ordering::Relaxed));
+            println!("bench_views {}", views.load(Ordering::Relaxed));
+            let _ = std::io::stdout().flush();
+            std::process::exit(0);
+        });
+        (
+            App {
+                started,
+                frames,
+                drawn,
+                bench_input: String::new(),
+                menu_open: false,
+                show_fallback_text: fonts == "default",
+            },
+            Task::none(),
+        )
+    })
 }

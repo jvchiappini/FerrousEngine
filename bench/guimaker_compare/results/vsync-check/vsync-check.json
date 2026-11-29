@@ -1,0 +1,241 @@
+{
+  "session_id": "20261129T000823Z",
+  "ok": true,
+  "display_refresh_hz": 144.0,
+  "entries": [
+    {
+      "library": "floor-wgpu23-vulkan",
+      "tier": "vulkan",
+      "exe": "C:\\Users\\jvchi\\CARPETAS\\FerrousEngine\\bench\\guimaker_compare\\target\\release\\floor-wgpu23-vulkan.exe",
+      "ok": true,
+      "present_modes": [
+        "Composed: Flip"
+      ],
+      "present_mode": "Composed: Flip",
+      "sync_intervals": [
+        1
+      ],
+      "sync_counts": {
+        "1": 630
+      },
+      "frames": 630,
+      "fps": 143.6,
+      "fps_window": 143.31,
+      "present_window_s": 4.389,
+      "wall_seconds": 5.0,
+      "fps_wall": 126.0,
+      "frame_time_ms": 6.964,
+      "frames_not_sync1": 0,
+      "duration_s": 4.387,
+      "present_runtimes": [
+        "DXGI"
+      ],
+      "csv": "C:\\Users\\jvchi\\CARPETAS\\FerrousEngine\\bench\\guimaker_compare\\results\\vsync-check\\floor-wgpu23-vulkan-vulkan.presentmon-20261128-210823.csv"
+    },
+    {
+      "library": "floor-wgpu23-dx12",
+      "tier": "dx12",
+      "exe": "C:\\Users\\jvchi\\CARPETAS\\FerrousEngine\\bench\\guimaker_compare\\target\\release\\floor-wgpu23-dx12.exe",
+      "ok": true,
+      "present_modes": [
+        "Composed: Flip"
+      ],
+      "present_mode": "Composed: Flip",
+      "sync_intervals": [
+        1
+      ],
+      "sync_counts": {
+        "1": 645
+      },
+      "frames": 645,
+      "fps": 143.73,
+      "fps_window": 143.8,
+      "present_window_s": 4.478,
+      "wall_seconds": 5.0,
+      "fps_wall": 129.0,
+      "frame_time_ms": 6.958,
+      "frames_not_sync1": 0,
+      "duration_s": 4.488,
+      "present_runtimes": [
+        "DXGI"
+      ],
+      "csv": "C:\\Users\\jvchi\\CARPETAS\\FerrousEngine\\bench\\guimaker_compare\\results\\vsync-check\\floor-wgpu23-dx12-dx12.presentmon-20261128-210838.csv"
+    },
+    {
+      "library": "floor-wgpu22-vulkan",
+      "tier": "vulkan",
+      "exe": "C:\\Users\\jvchi\\CARPETAS\\FerrousEngine\\bench\\guimaker_compare\\target\\release\\floor-wgpu22-vulkan.exe",
+      "ok": true,
+      "present_modes": [
+        "Composed: Flip"
+      ],
+      "present_mode": "Composed: Flip",
+      "sync_intervals": [
+        1
+      ],
+      "sync_counts": {
+        "1": 639
+      },
+      "frames": 640,
+      "fps": 143.59,
+      "fps_window": 143.93,
+      "present_window_s": 4.44,
+      "wall_seconds": 5.0,
+      "fps_wall": 128.0,
+      "frame_time_ms": 6.964,
+      "frames_not_sync1": 0,
+      "duration_s": 4.457,
+      "present_runtimes": [
+        "DXGI"
+      ],
+      "csv": "C:\\Users\\jvchi\\CARPETAS\\FerrousEngine\\bench\\guimaker_compare\\results\\vsync-check\\floor-wgpu22-vulkan-vulkan.presentmon-20261128-210853.csv"
+    },
+    {
+      "library": "floor-wgpu22-dx12",
+      "tier": "dx12",
+      "exe": "C:\\Users\\jvchi\\CARPETAS\\FerrousEngine\\bench\\guimaker_compare\\target\\release\\floor-wgpu22-dx12.exe",
+      "ok": true,
+      "present_modes": [
+        "Composed: Flip"
+      ],
+      "present_mode": "Composed: Flip",
+      "sync_intervals": [
+        1
+      ],
+      "sync_counts": {
+        "1": 646
+      },
+      "frames": 646,
+      "fps": 143.73,
+      "fps_window": 144.2,
+      "present_window_s": 4.473,
+      "wall_seconds": 5.0,
+      "fps_wall": 129.2,
+      "frame_time_ms": 6.958,
+      "frames_not_sync1": 0,
+      "duration_s": 4.495,
+      "present_runtimes": [
+        "DXGI"
+      ],
+      "csv": "C:\\Users\\jvchi\\CARPETAS\\FerrousEngine\\bench\\guimaker_compare\\results\\vsync-check\\floor-wgpu22-dx12-dx12.presentmon-20261128-210908.csv"
+    },
+    {
+      "library": "floor-wgpu-vulkan",
+      "tier": "vulkan",
+      "exe": "C:\\Users\\jvchi\\CARPETAS\\FerrousEngine\\bench\\guimaker_compare\\target\\release\\floor-wgpu-vulkan.exe",
+      "ok": true,
+      "present_modes": [
+        "Composed: Flip"
+      ],
+      "present_mode": "Composed: Flip",
+      "sync_intervals": [
+        1
+      ],
+      "sync_counts": {
+        "1": 636
+      },
+      "frames": 636,
+      "fps": 143.63,
+      "fps_window": 143.5,
+      "present_window_s": 4.425,
+      "wall_seconds": 5.0,
+      "fps_wall": 127.2,
+      "frame_time_ms": 6.962,
+      "frames_not_sync1": 0,
+      "duration_s": 4.428,
+      "present_runtimes": [
+        "DXGI"
+      ],
+      "csv": "C:\\Users\\jvchi\\CARPETAS\\FerrousEngine\\bench\\guimaker_compare\\results\\vsync-check\\floor-wgpu-vulkan-vulkan.presentmon-20261128-210923.csv"
+    },
+    {
+      "library": "floor-wgpu-dx12",
+      "tier": "dx12",
+      "exe": "C:\\Users\\jvchi\\CARPETAS\\FerrousEngine\\bench\\guimaker_compare\\target\\release\\floor-wgpu-dx12.exe",
+      "ok": true,
+      "present_modes": [
+        "Composed: Flip"
+      ],
+      "present_mode": "Composed: Flip",
+      "sync_intervals": [
+        1
+      ],
+      "sync_counts": {
+        "1": 642
+      },
+      "frames": 642,
+      "fps": 143.68,
+      "fps_window": 143.66,
+      "present_window_s": 4.462,
+      "wall_seconds": 5.0,
+      "fps_wall": 128.4,
+      "frame_time_ms": 6.96,
+      "frames_not_sync1": 0,
+      "duration_s": 4.468,
+      "present_runtimes": [
+        "DXGI"
+      ],
+      "csv": "C:\\Users\\jvchi\\CARPETAS\\FerrousEngine\\bench\\guimaker_compare\\results\\vsync-check\\floor-wgpu-dx12-dx12.presentmon-20261128-210938.csv"
+    },
+    {
+      "library": "floor-glow",
+      "tier": "gl",
+      "exe": "C:\\Users\\jvchi\\CARPETAS\\FerrousEngine\\bench\\guimaker_compare\\target\\release\\floor-glow.exe",
+      "ok": true,
+      "present_modes": [
+        "Composed: Flip",
+        "Composed: F"
+      ],
+      "present_mode": "Composed: Flip",
+      "sync_intervals": [
+        1
+      ],
+      "sync_counts": {
+        "1": 658
+      },
+      "frames": 658,
+      "fps": 143.62,
+      "fps_window": 144.42,
+      "present_window_s": 4.549,
+      "wall_seconds": 5.0,
+      "fps_wall": 131.6,
+      "frame_time_ms": 6.963,
+      "frames_not_sync1": 0,
+      "duration_s": 4.582,
+      "present_runtimes": [
+        "DXGI"
+      ],
+      "csv": "C:\\Users\\jvchi\\CARPETAS\\FerrousEngine\\bench\\guimaker_compare\\results\\vsync-check\\floor-glow-gl.presentmon-20261128-210952.csv"
+    },
+    {
+      "library": "guimaker",
+      "tier": "vulkan",
+      "exe": "C:\\Users\\jvchi\\CARPETAS\\FerrousEngine\\bench\\guimaker_compare\\target\\release\\guimaker-compare-guimaker.exe",
+      "ok": true,
+      "present_modes": [
+        "Hardware Composed: Independent Flip",
+        "Composed: Flip"
+      ],
+      "present_mode": "Hardware Composed: Independent Flip",
+      "sync_intervals": [
+        1
+      ],
+      "sync_counts": {
+        "1": 620
+      },
+      "frames": 621,
+      "fps": 142.47,
+      "fps_window": 140.57,
+      "present_window_s": 4.411,
+      "wall_seconds": 5.0,
+      "fps_wall": 124.2,
+      "frame_time_ms": 7.019,
+      "frames_not_sync1": 0,
+      "duration_s": 4.359,
+      "present_runtimes": [
+        "DXGI"
+      ],
+      "csv": "C:\\Users\\jvchi\\CARPETAS\\FerrousEngine\\bench\\guimaker_compare\\results\\vsync-check\\guimaker-vulkan.presentmon-20261128-211007.csv"
+    }
+  ]
+}

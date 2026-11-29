@@ -13,3 +13,8 @@ path = "src/main.rs"
 # comparison against GUIMaker/iced uses the same GPU API family.
 eframe = { version = "0.29", default-features = false, features = ["wgpu", "default_fonts"] }
 egui = "0.29"
+# eframe 0.29 enables only wgpu's `metal`, `webgpu` and `wgsl` features, so on
+# Windows its wgpu 22 has Vulkan and GLES but no DX12: `WGPU_BACKEND=dx12`
+# failed with `CreateSurfaceError(FailedToCreateSurfaceForAnyBackend({}))`.
+# Naming the same wgpu here only adds the backend through feature unification.
+wgpu = { version = "=22.1.0", default-features = false, features = ["dx12"] }

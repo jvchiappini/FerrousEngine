@@ -102,7 +102,7 @@ fn create(event_loop: &ActiveEventLoop, roboto: bool) -> Gfx {
         let attributes = Window::default_attributes()
             .with_title("guimaker-compare-imgui")
             .with_inner_size(LogicalSize::new(1280.0, 800.0))
-            .with_resizable(false);
+            .with_resizable(std::env::args().any(|arg| arg == "--resizable"));
         Arc::new(event_loop.create_window(attributes).unwrap())
     };
 
@@ -583,6 +583,9 @@ fn parse_arg(name: &str) -> Option<String> {
 }
 
 fn main() {
+    // Startup origin: the first line of `main`, like every bench app (it used
+    // to start after the event loop was created).
+    let started = Instant::now();
     let seconds = parse_arg("--seconds")
         .and_then(|value| value.parse().ok())
         .unwrap_or(8.0);
@@ -605,7 +608,7 @@ fn main() {
 
     let mut app = App {
         gfx: None,
-        started: Instant::now(),
+        started,
         frames,
         bench_input: String::new(),
         menu_open: false,

@@ -1,0 +1,25 @@
+[package]
+name = "floor-wgpu22"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Raw wgpu 22 floor (Vulkan/DX12/GL): three binaries that only clear the window
+# and idle. wgpu 22 is exactly the version eframe/egui-wgpu and iced use, so
+# their overhead is measured against the same API build.
+[[bin]]
+name = "floor-wgpu22-vulkan"
+path = "src/vulkan.rs"
+
+[[bin]]
+name = "floor-wgpu22-dx12"
+path = "src/dx12.rs"
+
+[[bin]]
+name = "floor-wgpu22-gl"
+path = "src/gl.rs"
+
+[dependencies]
+wgpu = "22"
+winit = "0.30"
+pollster = "0.4"

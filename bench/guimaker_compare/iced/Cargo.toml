@@ -11,4 +11,6 @@ path = "src/main.rs"
 [dependencies]
 # iced 0.13.1. Default features give the wgpu renderer, bundled Fira Sans and
 # auto theme detection.
-iced = "0.13"
+# `advanced` only exposes the widget trait (no extra code): the bench's
+# `FrameProbe` counts real redraws, because `view()` is not called on a resize.
+iced = { version = "0.13", features = ["advanced"] }

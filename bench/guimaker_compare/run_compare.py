@@ -33,6 +33,11 @@ import winreg
 from ctypes import wintypes
 from pathlib import Path
 
+# The README renderer owns the one ranking rule and the floor check; the
+# harness imports them so the JSON and the README cannot disagree.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import render_readme  # noqa: E402
+
 if os.name != "nt":
     print("run_compare.py is Windows-only (PrintWindow/ETW/PresentMon).", file=sys.stderr)
     raise SystemExit(2)
@@ -43,17 +48,78 @@ WINDOW_LOGICAL_WIDTH = 1280.0
 WINDOW_LOGICAL_HEIGHT = 800.0
 TARGET_DIR = ROOT / "target"
 
-SESSION_ID = _dt.datetime.now(_dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+SESSION_ID = os.environ.get("RUN_COMPARE_SESSION") or _dt.datetime.now(
+    _dt.timezone.utc
+).strftime("%Y%m%dT%H%M%SZ")
 
 LIB_ORDER = ["guimaker", "egui", "egui-wgpu", "iced", "slint", "imgui"]
-FLOOR_LIBS = ["floor-wgpu-vulkan", "floor-wgpu-dx12", "floor-wgpu-gl", "floor-glow"]
+# Every library is measured against a raw-API floor built with *its own* wgpu
+# (or glow) version: wgpu 23 for GUIMaker, wgpu 22 for egui-wgpu/iced, wgpu 29
+# for ImGui, glow for egui/glow and Slint. The floor name carries the version.
+FLOOR_LIBS = [
+    "floor-wgpu23-vulkan",
+    "floor-wgpu23-dx12",
+    "floor-wgpu23-gl",
+    "floor-wgpu22-vulkan",
+    "floor-wgpu22-dx12",
+    "floor-wgpu22-gl",
+    "floor-wgpu-vulkan",
+    "floor-wgpu-dx12",
+    "floor-wgpu-gl",
+    "floor-glow",
+]
 ALL_LIBS = LIB_ORDER + FLOOR_LIBS
 
-# One table per tier; the raw-API floor app is part of every tier.
+# The floor a library's numbers are compared with, by tier. `floor-glow` has
+# no tier suffix (it is the same OpenGL floor for egui and Slint).
+FLOOR_FOR = {
+    "guimaker": "floor-wgpu23",
+    "egui-wgpu": "floor-wgpu22",
+    "iced": "floor-wgpu22",
+    "imgui": "floor-wgpu",
+    "egui": "floor-glow",
+    "slint": "floor-glow",
+}
+
+
+def floor_name(lib: str, tier: str) -> str | None:
+    """The raw-API floor binary for `lib` on `tier`, or None for a floor."""
+    if lib in FLOOR_LIBS:
+        return None
+    base = FLOOR_FOR.get(lib)
+    if base is None:
+        return None
+    return base if base == "floor-glow" else f"{base}-{tier}"
+
+
+# One table per tier; each library sits next to the floor of its own wgpu/glow
+# version.
 LIB_TIERS = {
-    "vulkan": ["guimaker", "egui-wgpu", "iced", "imgui", "floor-wgpu-vulkan"],
-    "dx12": ["guimaker", "egui-wgpu", "iced", "imgui", "floor-wgpu-dx12"],
-    "gl": ["guimaker", "egui", "slint", "floor-glow"],
+    "vulkan": [
+        "guimaker",
+        "egui-wgpu",
+        "iced",
+        "imgui",
+        "floor-wgpu23-vulkan",
+        "floor-wgpu22-vulkan",
+        "floor-wgpu-vulkan",
+    ],
+    "dx12": [
+        "guimaker",
+        "egui-wgpu",
+        "iced",
+        "imgui",
+        "floor-wgpu23-dx12",
+        "floor-wgpu22-dx12",
+        "floor-wgpu-dx12",
+    ],
+    "gl": [
+        "guimaker",
+        "egui",
+        "slint",
+        "floor-wgpu23-gl",
+        "floor-glow",
+    ],
 }
 TIER_ENV = {"vulkan": "vulkan", "dx12": "dx12", "gl": "gl"}
 
@@ -72,6 +138,10 @@ SCENARIOS = {
 BENCH_INPUT = (200.0, -58.0)  # x absolute, y relative to client height
 BENCH_BUTTON = (450.0, -58.0)
 BENCH_MENU = (610.0, -58.0)
+# GUIMaker's button hover is `Duration::Fast` (90 ms). At 60 Hz that is the
+# "about 6 frames" target; at this host's 144 Hz the same transition is 13
+# visual changes, so the expected count is computed from the panel refresh.
+BUTTON_TRANSITION_MS = 90.0
 
 VERSIONS = {
     "guimaker": {
@@ -102,6 +172,12 @@ VERSIONS = {
     "floor-wgpu-vulkan": {"wgpu": "29.0.4", "winit": "0.30.13"},
     "floor-wgpu-dx12": {"wgpu": "29.0.4", "winit": "0.30.13"},
     "floor-wgpu-gl": {"wgpu": "29.0.4", "winit": "0.30.13"},
+    "floor-wgpu23-vulkan": {"wgpu": "23.0.1", "winit": "0.30.13"},
+    "floor-wgpu23-dx12": {"wgpu": "23.0.1", "winit": "0.30.13"},
+    "floor-wgpu23-gl": {"wgpu": "23.0.1", "winit": "0.30.13"},
+    "floor-wgpu22-vulkan": {"wgpu": "22.1.0", "winit": "0.30.13"},
+    "floor-wgpu22-dx12": {"wgpu": "22.1.0", "winit": "0.30.13"},
+    "floor-wgpu22-gl": {"wgpu": "22.1.0", "winit": "0.30.13"},
     "floor-glow": {"glow": "0.13.1", "glutin": "0.32.3", "glutin-winit": "0.5.0", "winit": "0.30.13"},
 }
 
@@ -269,7 +345,16 @@ user32.SetWindowPos.argtypes = [
     wintypes.UINT,
 ]
 user32.SetForegroundWindow.argtypes = [wintypes.HWND]
+user32.SetActiveWindow.argtypes = [wintypes.HWND]
+user32.SetActiveWindow.restype = wintypes.HWND
 user32.SetFocus.argtypes = [wintypes.HWND]
+user32.PostMessageW.argtypes = [
+    wintypes.HWND,
+    wintypes.UINT,
+    wintypes.WPARAM,
+    wintypes.LPARAM,
+]
+user32.PostMessageW.restype = wintypes.BOOL
 user32.AttachThreadInput.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.BOOL]
 user32.GetForegroundWindow.restype = wintypes.HWND
 user32.SetCursorPos.argtypes = [ctypes.c_int, ctypes.c_int]
@@ -278,9 +363,59 @@ user32.GetDC.argtypes = [wintypes.HWND]
 user32.GetDC.restype = wintypes.HDC
 user32.ReleaseDC.argtypes = [wintypes.HWND, wintypes.HDC]
 user32.SetProcessDpiAwarenessContext.argtypes = [ctypes.c_void_p]
+user32.SetProcessDpiAwarenessContext.restype = wintypes.BOOL
 user32.SetProcessDPIAware.restype = wintypes.BOOL
 user32.MonitorFromPoint.argtypes = [POINT, wintypes.DWORD]
 user32.MonitorFromPoint.restype = wintypes.HANDLE
+user32.GetSystemMetrics.argtypes = [ctypes.c_int]
+user32.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+user32.SendMessageW.restype = ctypes.c_ssize_t
+user32.WindowFromPoint.argtypes = [POINT]
+user32.WindowFromPoint.restype = wintypes.HWND
+user32.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
+user32.GetAncestor.restype = wintypes.HWND
+user32.GetSystemMetrics.restype = ctypes.c_int
+shcore.SetProcessDpiAwareness.argtypes = [ctypes.c_int]
+shcore.SetProcessDpiAwareness.restype = ctypes.c_long
+shcore.GetProcessDpiAwareness.argtypes = [wintypes.HANDLE, ctypes.POINTER(ctypes.c_int)]
+shcore.GetProcessDpiAwareness.restype = ctypes.c_long
+
+
+class DEVMODEW(ctypes.Structure):
+    """Only the display fields this harness reads; the layout matches Win32."""
+
+    _fields_ = [
+        ("dmDeviceName", wintypes.WCHAR * 32),
+        ("dmSpecVersion", wintypes.WORD),
+        ("dmDriverVersion", wintypes.WORD),
+        ("dmSize", wintypes.WORD),
+        ("dmDriverExtra", wintypes.WORD),
+        ("dmFields", wintypes.DWORD),
+        ("dmPositionX", ctypes.c_long),
+        ("dmPositionY", ctypes.c_long),
+        ("dmDisplayOrientation", wintypes.DWORD),
+        ("dmDisplayFixedOutput", wintypes.DWORD),
+        ("dmColor", ctypes.c_short),
+        ("dmDuplex", ctypes.c_short),
+        ("dmYResolution", ctypes.c_short),
+        ("dmTTOption", ctypes.c_short),
+        ("dmCollate", ctypes.c_short),
+        ("dmFormName", wintypes.WCHAR * 32),
+        ("dmLogPixels", wintypes.WORD),
+        ("dmBitsPerPel", wintypes.DWORD),
+        ("dmPelsWidth", wintypes.DWORD),
+        ("dmPelsHeight", wintypes.DWORD),
+        ("dmDisplayFlags", wintypes.DWORD),
+        ("dmDisplayFrequency", wintypes.DWORD),
+    ]
+
+
+user32.EnumDisplaySettingsW.argtypes = [
+    wintypes.LPCWSTR,
+    wintypes.DWORD,
+    ctypes.POINTER(DEVMODEW),
+]
+user32.EnumDisplaySettingsW.restype = wintypes.BOOL
 
 gdi32.CreateCompatibleDC.argtypes = [wintypes.HDC]
 gdi32.CreateCompatibleDC.restype = wintypes.HDC
@@ -531,15 +666,94 @@ def qpc_seconds() -> float:
     return value.value / qpc_frequency()
 
 
-def enable_dpi_awareness() -> None:
+DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = ctypes.c_void_p(-4)
+SM_CXSCREEN = 0
+SM_CYSCREEN = 1
+SM_REMOTESESSION = 0x1000
+
+
+def process_dpi_awareness() -> int:
+    """0 unaware, 1 system aware, 2 per-monitor aware."""
+    value = ctypes.c_int(0)
     try:
-        if not user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4)):
-            user32.SetProcessDPIAware()
+        if shcore.GetProcessDpiAwareness(None, ctypes.byref(value)) == 0:
+            return int(value.value)
     except (OSError, AttributeError):
+        pass
+    return -1
+
+
+def enable_dpi_awareness() -> None:
+    """Make the harness per-monitor-v2 aware *before* any coordinate call.
+
+    Without it Windows virtualises the screen to 1536x864 on this 1920x1080
+    at 125 % host, and every silent click lands on the wrong physical pixel
+    (the typing checks then fail). The hardened call sequence never silently
+    falls back to a system-aware process: it refuses to measure when the
+    process is not per-monitor aware.
+    """
+    try:
+        user32.SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)
+    except (OSError, AttributeError):
+        pass
+    if process_dpi_awareness() != 2:
+        # Older Windows builds have no *SetProcessDpiAwarenessContext*; the
+        # shcore API is the fallback, and then the legacy user32 one.
         try:
-            user32.SetProcessDPIAware()
+            shcore.SetProcessDpiAwareness(2)
         except (OSError, AttributeError):
             pass
+        if process_dpi_awareness() != 2:
+            try:
+                user32.SetProcessDPIAware()
+            except (OSError, AttributeError):
+                pass
+    awareness = process_dpi_awareness()
+    width = int(user32.GetSystemMetrics(SM_CXSCREEN))
+    height = int(user32.GetSystemMetrics(SM_CYSCREEN))
+    remote = bool(user32.GetSystemMetrics(SM_REMOTESESSION))
+    if awareness != 2:
+        raise SystemExit(
+            "DPI awareness is not per-monitor "
+            f"(GetProcessDpiAwareness={awareness}); refusing to measure with "
+            "virtualised screen coordinates."
+        )
+    if width < 1600 or height < 900:
+        raise SystemExit(
+            f"screen reports {width}x{height}; a per-monitor-aware process on "
+            "this host must see the physical 1920x1080, not the 1536x864 "
+            "virtualised rectangle. Refusing to measure."
+        )
+    if remote:
+        raise SystemExit(
+            "GetSystemMetrics(SM_REMOTESESSION) says this is a remote session; "
+            "refusing to measure virtualised coordinates."
+        )
+    print(
+        f"dpi: per-monitor aware, screen {width}x{height} physical, "
+        f"monitor {monitor_scale():.2f}x"
+    )
+
+
+def display_refresh_hz() -> float | None:
+    mode = DEVMODEW()
+    mode.dmSize = ctypes.sizeof(mode)
+    if user32.EnumDisplaySettingsW(None, 0xFFFFFFFF, ctypes.byref(mode)):
+        if mode.dmDisplayFrequency:
+            return float(mode.dmDisplayFrequency)
+    return None
+
+
+def screen_info() -> dict:
+    return {
+        "screen_px": [
+            int(user32.GetSystemMetrics(SM_CXSCREEN)),
+            int(user32.GetSystemMetrics(SM_CYSCREEN)),
+        ],
+        "dpi_awareness": process_dpi_awareness(),
+        "remote_session": bool(user32.GetSystemMetrics(SM_REMOTESESSION)),
+        "display_refresh_hz": display_refresh_hz(),
+    }
 
 
 def monitor_scale() -> float:
@@ -617,28 +831,125 @@ def client_geometry(hwnd):
     }
 
 
-def raise_window(hwnd) -> None:
+def place_window_at_origin(hwnd) -> None:
     if not hwnd:
         return
     try:
-        user32.SetWindowPos(hwnd, -1, 0, 0, 0, 0, 0x0001 | 0x0002)
-        foreground = user32.GetForegroundWindow()
-        foreground_tid = user32.GetWindowThreadProcessId(foreground, None)
-        current_tid = kernel32.GetCurrentThreadId()
-        user32.AttachThreadInput(current_tid, foreground_tid, True)
-        user32.SetForegroundWindow(hwnd)
-        user32.SetFocus(hwnd)
-        user32.AttachThreadInput(current_tid, foreground_tid, False)
+        # The bench window is 1280x800 logical at the monitor DPI (1600x1000
+        # physical here). Keep its size but move it to the origin: centred, its
+        # bottom strip lands below the work area on this desktop and the real
+        # click on the field/button/menu cannot reach it.
+        user32.SetWindowPos(hwnd, 0, 0, 0, 0, 0, 0x0001 | 0x0004)
     except OSError:
         pass
+
+
+def place_window_early(pid: int, title: str, timeout: float = 5.0):
+    """Move the (still hidden) window to the origin before its first present.
+
+    Moving it later, near an interaction, makes DWM send `Moved`/settle events
+    whose repaints land in the middle of a hover transition and double its
+    frame count. The engine creates the window hidden and shows it on the
+    first present; `FindWindowW` sees it while it is still hidden.
+    """
+    hwnd = find_window(pid, title, timeout=timeout)
+    place_window_at_origin(hwnd)
+    return hwnd
+
+
+def focus_window(hwnd) -> None:
+    if not hwnd:
+        return
+    try:
+        # Steal focus: attach to the current foreground thread *and* the
+        # target's UI thread. Attaching only to the target leaves eframe's
+        # window unfocused when another bench app has just exited (egui-wgpu
+        # typing then received 0 characters; `focused = false`).
+        target_tid = window_thread_id(hwnd)
+        foreground = user32.GetForegroundWindow()
+        foreground_tid = window_thread_id(foreground) if foreground else None
+        current_tid = kernel32.GetCurrentThreadId()
+        attached: list[int] = []
+        for tid in (foreground_tid, target_tid):
+            if tid and tid not in attached:
+                user32.AttachThreadInput(current_tid, tid, True)
+                attached.append(tid)
+        user32.SetForegroundWindow(hwnd)
+        user32.SetActiveWindow(hwnd)
+        user32.SetFocus(hwnd)
+        # winit derives `Focused(true)` from WM_SETFOCUS. The foreground lock
+        # can accept the window but withhold the focus message after another
+        # app exits; posting it directly gives the app the event it needs.
+        user32.PostMessageW(hwnd, 0x0007, 0, 0)  # WM_SETFOCUS
+        time.sleep(0.08)
+        for tid in attached:
+            user32.AttachThreadInput(current_tid, tid, False)
+    except OSError:
+        pass
+
+
+def raise_window(hwnd) -> None:
+    if not hwnd:
+        return
+    place_window_at_origin(hwnd)
+    try:
+        user32.SetWindowPos(hwnd, -1, 0, 0, 0, 0, 0x0001 | 0x0002)
+    except OSError:
+        pass
+    focus_window(hwnd)
+
+
+def send_mouse_button(flags: int) -> bool:
+    try:
+        INPUT = _send_input_api()["INPUT"]
+        inp = INPUT()
+        inp.type = 0  # INPUT_MOUSE
+        inp.mi.dx = 0
+        inp.mi.dy = 0
+        inp.mi.mouseData = 0
+        inp.mi.dwFlags = flags
+        inp.mi.time = 0
+        inp.mi.dwExtraInfo = 0
+        return int(user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(INPUT))) == 1
+    except (OSError, ValueError):
+        return False
 
 
 def click_at(x: float, y: float) -> None:
     user32.SetCursorPos(int(round(x)), int(round(y)))
     time.sleep(0.03)
-    user32.mouse_event(0x0002, 0, 0, 0, 0)
+    # SendInput, not the legacy mouse_event: the foreground/focus lock treats
+    # SendInput as user input, which eframe/winit needs to emit Focused(true).
+    send_mouse_button(0x0002)  # LEFTDOWN
     time.sleep(0.03)
-    user32.mouse_event(0x0004, 0, 0, 0, 0)
+    send_mouse_button(0x0004)  # LEFTUP
+
+
+def activate_window(hwnd, geometry: dict) -> None:
+    """A real click on the window chrome, before the field click.
+
+    `SetForegroundWindow` alone is refused when the calling thread has no
+    active input queue. A synthetic click is user input, so the window really
+    becomes foreground/active and the following click on the text field lands.
+    Move the pointer far away first so this is a fresh single click on the
+    title bar (the previous run may have left the cursor there).
+    """
+    if not hwnd or not geometry:
+        return
+    rect = RECT()
+    if not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+        return
+    user32.SetCursorPos(max(0, int(user32.GetSystemMetrics(SM_CXSCREEN)) - 10), 10)
+    time.sleep(0.1)
+    title_height = max(0, geometry["y"] - rect.top)
+    if title_height >= 8:
+        x = geometry["x"] + geometry["width"] / 2.0
+        y = rect.top + title_height / 2.0
+    else:
+        # Borderless window: click a neutral corner inside the client.
+        x = geometry["x"] + 8
+        y = geometry["y"] + 8
+    click_at(x, y)
 
 
 _SEND_INPUT: dict = {}
@@ -702,6 +1013,23 @@ def send_unicode(ch: str) -> bool:
         return int(sent) == 2
     except (OSError, ValueError):
         return False
+
+
+def send_char(ch: str) -> bool:
+    """Send one printable ASCII character as a real virtual-key press.
+
+    A Unicode-only `SendInput` (KEYEVENTF_UNICODE without a VK) is ignored by
+    winit: the app receives no `KeyboardInput`, so `on_text` never fires. A VK
+    press produces WM_KEYDOWN + WM_CHAR, which is what a person typing uses.
+    Non-ASCII characters fall back to the Unicode injection.
+    """
+    if len(ch) != 1 or not ch.isascii() or not ch.isalnum():
+        return send_unicode(ch)
+    vk = ord(ch.upper())
+    user32.keybd_event(vk, 0, 0, 0)
+    time.sleep(0.012)
+    user32.keybd_event(vk, 0, 2, 0)
+    return True
 
 
 # ── PrintWindow capture and pixel diff ───────────────────────────────────────
@@ -1026,7 +1354,7 @@ def parse_presentmon_csv(
     process_start_wall: float = 0.0,
 ) -> dict | None:
     try:
-        with path.open("r", encoding="utf-8", errors="replace", newline="") as handle:
+        with path.open("r", encoding="utf-8-sig", errors="replace", newline="") as handle:
             rows = list(csv.DictReader(handle))
     except OSError:
         return None
@@ -1039,16 +1367,20 @@ def parse_presentmon_csv(
         rows = filtered
     if not rows:
         return None
-    time_keys = (
-        "CPUStartQPCTime",
-        "CPUStartTime",
-        "PresentStartTime",
-        "TimeInSeconds",
-        "Time",
-    )
+    # PresentMon 2.x v2 metrics use `CPUStartTimeInMs` (absolute QPC
+    # milliseconds) and `TimeInMs` (relative); older CSVs use `CPUStartTime`
+    # (QPC seconds/ticks) and `TimeInSeconds`.
     startup_ms = None
     for row in rows:
-        for key in time_keys:
+        for key in (
+            "CPUStartTimeInMs",
+            "CPUStartTime",
+            "CPUStartQPCTime",
+            "PresentStartTime",
+            "TimeInMs",
+            "TimeInSeconds",
+            "Time",
+        ):
             raw = (row.get(key) or "").strip()
             if not raw:
                 continue
@@ -1059,21 +1391,114 @@ def parse_presentmon_csv(
             value = _to_float(raw)
             if value is None:
                 continue
-            value = _normalise_qpc(value)
-            if qpc_at_process_start > 0 and value >= qpc_at_process_start - 1.0:
-                # Absolute QPC seconds from the same clock as `qpc_seconds()`.
-                startup_ms = (value - qpc_at_process_start) * 1000.0
+            if key in ("CPUStartTimeInMs", "TimeInMs"):
+                # PresentMon 2.x: milliseconds since the capture started.
+                seconds = value / 1000.0
+                absolute = False
+            else:
+                seconds = _normalise_qpc(value)
+                absolute = key in ("CPUStartTime", "CPUStartQPCTime", "PresentStartTime")
+            if absolute and qpc_at_process_start > 0 and seconds >= qpc_at_process_start - 1.0:
+                # Absolute time from the same QPC clock as `qpc_seconds()`.
+                startup_ms = (seconds - qpc_at_process_start) * 1000.0
             elif capture_start_wall > 0 and process_start_wall > 0:
-                # Relative seconds since the PresentMon capture started.
+                # Relative to the PresentMon capture start. `capture_start_wall`
+                # must be PresentMon's *launch* wall, not the end of its
+                # attach sleeps, or every startup gains those sleeps.
                 startup_ms = (
-                    (capture_start_wall - process_start_wall) + value
+                    (capture_start_wall - process_start_wall) + seconds
                 ) * 1000.0
             break
         if startup_ms is not None:
             break
     if startup_ms is not None and (startup_ms < -50.0 or startup_ms > 120_000.0):
         startup_ms = None
-    return {"frames": len(rows), "startup_ms": startup_ms, "source": "presentmon"}
+
+    # Vsync evidence, per present. The driver's global "Vertical sync: Off"
+    # overrode FIFO and produced SyncInterval 0 at ~600 fps on every app; a
+    # row that still has a non-1 interval is not a measurement.
+    sync_counts: collections.Counter[int] = collections.Counter()
+    mode_counts: collections.Counter[str] = collections.Counter()
+    runtime_counts: collections.Counter[str] = collections.Counter()
+    frame_times: list[float] = []
+    cpu_times: list[float] = []
+    for row in rows:
+        interval = _to_float((row.get("SyncInterval") or "").strip())
+        if interval is not None:
+            sync_counts[int(interval)] += 1
+        mode = (row.get("PresentMode") or "").strip()
+        if mode:
+            mode_counts[mode] += 1
+        runtime = (row.get("PresentRuntime") or "").strip()
+        if runtime:
+            runtime_counts[runtime] += 1
+        for key in ("FrameTime", "MsBetweenPresents", "MsBetweenDisplayChange"):
+            frame_time = _to_float((row.get(key) or "").strip())
+            if frame_time is not None and frame_time > 0.0:
+                frame_times.append(frame_time)
+                break
+        for key in ("CPUStartTimeInMs", "CPUStartTime", "TimeInMs", "TimeInSeconds"):
+            cpu_time = _to_float((row.get(key) or "").strip())
+            if cpu_time is not None:
+                if "Seconds" in key:
+                    cpu_time *= 1000.0
+                cpu_times.append(cpu_time)
+                break
+    duration_s = None
+    if frame_times and len(rows) >= 2:
+        duration_s = len(rows) * statistics.median(frame_times) / 1000.0
+    elif len(cpu_times) >= 2:
+        span = max(cpu_times) - min(cpu_times)
+        if span > 0.0:
+            duration_s = span / 1000.0
+    fps = None
+    if frame_times:
+        fps = 1000.0 / statistics.median(frame_times)
+    elif duration_s and duration_s > 0.0 and len(rows) >= 2:
+        fps = (len(rows) - 1) / duration_s
+    # The wall window (5 s) includes the app's startup before the first
+    # present. The present window is first present -> last present; the fps
+    # that excludes startup is frames over that span.
+    present_window_s = None
+    fps_window = None
+    if len(cpu_times) >= 2:
+        span = max(cpu_times) - min(cpu_times)
+        if span > 0:
+            present_window_s = span / 1000.0
+            fps_window = (len(rows) - 1) / present_window_s
+    # The last contiguous present burst after a >500 ms settle. A parked
+    # button hover has one; the startup frames are the run before the gap.
+    burst_start = 0
+    if len(cpu_times) >= 2:
+        for index in range(1, len(cpu_times)):
+            if cpu_times[index] - cpu_times[index - 1] > 500.0:
+                burst_start = index
+    burst_frames = len(rows) - burst_start
+    burst_window_ms = (
+        cpu_times[-1] - cpu_times[burst_start] if len(cpu_times) > burst_start else None
+    )
+    frames_not_sync1 = sum(count for value, count in sync_counts.items() if value != 1)
+    return {
+        "frames": len(rows),
+        "burst_frames": burst_frames,
+        "burst_window_ms": round(burst_window_ms, 3)
+        if burst_window_ms is not None
+        else None,
+        "startup_ms": startup_ms,
+        "source": "presentmon",
+        "sync_counts": {str(value): count for value, count in sorted(sync_counts.items())},
+        "sync_intervals": sorted(sync_counts),
+        "frames_not_sync1": frames_not_sync1,
+        "present_modes": [mode for mode, _ in mode_counts.most_common()],
+        "present_runtimes": [runtime for runtime, _ in runtime_counts.most_common()],
+        "fps": round(fps, 2) if fps is not None else None,
+        "fps_window": round(fps_window, 2) if fps_window is not None else None,
+        "present_window_s": round(present_window_s, 3)
+        if present_window_s is not None
+        else None,
+        "duration_s": round(duration_s, 3) if duration_s is not None else None,
+        "frame_time_ms": round(statistics.median(frame_times), 3) if frame_times else None,
+    }
 
 
 class PresentMonSession:
@@ -1083,6 +1508,9 @@ class PresentMonSession:
         self.proc = None
         self.reason = ""
         self.started_wall = 0.0
+        # PresentMon's CSV times are relative to when its ETW capture began,
+        # i.e. its launch, not the end of the attach sleeps.
+        self.launched_wall = 0.0
 
     def start(self, process_name: str) -> bool:
         attempts = [
@@ -1114,11 +1542,16 @@ class PresentMonSession:
             except OSError as error:
                 self.reason = str(error)
                 return False
+            self.launched_wall = time.time()
             time.sleep(0.5)
             if proc.poll() is None:
-                self.proc = proc
-                self.started_wall = time.time()
-                return True
+                # Let the real-time ETW session attach before the app presents;
+                # starting the app 0.5 s after PresentMon loses the first frames.
+                time.sleep(1.2)
+                if proc.poll() is None:
+                    self.proc = proc
+                    self.started_wall = time.time()
+                    return True
             self.reason = f"PresentMon exited ({proc.returncode})"
         return False
 
@@ -1142,7 +1575,7 @@ class PresentMonSession:
             self.csv_path,
             qpc_at_process_start,
             pid,
-            self.started_wall,
+            self.launched_wall,
             process_start_wall,
         )
 
@@ -1351,6 +1784,10 @@ def parse_self_output(stdout: str, stderr: str) -> dict:
     frames = None
     startup = None
     text_chars = None
+    focused = None
+    key_events = None
+    window_focused = None
+    clicks = None
     memory = None
     backend = None
     present_mode = None
@@ -1361,6 +1798,14 @@ def parse_self_output(stdout: str, stderr: str) -> dict:
             frames = int(_to_float(line.split(" ", 1)[1]) or 0)
         elif line.startswith("bench_text_chars "):
             text_chars = int(_to_float(line.split(" ", 1)[1]) or 0)
+        elif line.startswith("bench_focused "):
+            focused = bool(int(_to_float(line.split(" ", 1)[1]) or 0))
+        elif line.startswith("bench_key_events "):
+            key_events = int(_to_float(line.split(" ", 1)[1]) or 0)
+        elif line.startswith("bench_clicks"):
+            clicks = line[len("bench_clicks"):].strip()
+        elif line.startswith("bench_window_focused "):
+            window_focused = bool(int(_to_float(line.split(" ", 1)[1]) or 0))
         elif line.startswith("startup_ms "):
             startup = _to_float(line.split(" ", 1)[1])
         elif line.startswith("backend "):
@@ -1388,6 +1833,10 @@ def parse_self_output(stdout: str, stderr: str) -> dict:
         "frames": frames,
         "startup_ms": startup,
         "text_chars": text_chars,
+        "focused": focused,
+        "key_events": key_events,
+        "window_focused": window_focused,
+        "clicks": clicks,
         "memory": memory,
         "backend": backend,
         "present_mode": present_mode,
@@ -1399,10 +1848,10 @@ def parse_self_output(stdout: str, stderr: str) -> dict:
 
 
 def hover_sweep(hwnd, duration: float) -> int:
+    raise_window(hwnd)
     rect = RECT()
     if not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
         return 0
-    raise_window(hwnd)
     moves = 0
     deadline = time.monotonic() + duration
     while time.monotonic() < deadline:
@@ -1419,52 +1868,106 @@ def hover_sweep(hwnd, duration: float) -> int:
 
 
 def button_hover_worker(pid: int, title: str, duration: float) -> None:
+    # The cursor is parked outside the window *before* the app is created (see
+    # `run_once`), so it does not start hovered. Do not raise the window here:
+    # raising it can synthesise a CursorMoved at the old position and start a
+    # second fade. The one move onto the button must be the only transition:
+    # one frame per visual change, no hover-out/hover-in pair.
+    # Put the window at the origin before it is shown (the bench strip is at
+    # the bottom edge; a centred window puts it off-screen on a 1080p display),
+    # then only focus it. No window move happens near the hover, so no late
+    # `Moved` repaint can retarget the fade and double the frame count.
+    place_window_early(pid, title)
     hwnd = wait_ready(pid, title)
-    geometry = client_geometry(hwnd) if hwnd else None
+    if not hwnd:
+        return
+    focus_window(hwnd)
+    geometry = client_geometry(hwnd)
     if not geometry:
         return
-    time.sleep(0.4)
-    raise_window(hwnd)
+    user32.SetCursorPos(max(0, int(user32.GetSystemMetrics(SM_CXSCREEN)) - 10), 10)
+    time.sleep(1.2)
     x = int(round(geometry["x"] + geometry["scale"] * BENCH_BUTTON[0]))
     y = int(round(geometry["y"] + geometry["scale"] * (geometry["logical_height"] + BENCH_BUTTON[1])))
-    deadline = time.monotonic() + duration
-    while time.monotonic() < deadline:
-        user32.SetCursorPos(x, y)
-        time.sleep(0.25)
+    # The scenario is a *parked* hover: one move onto the button, then hold.
+    # Re-posting SetCursorPos every 0.25 s turns the hold into a pointer stream
+    # and makes a UI that repaints on motion look busy.
+    user32.SetCursorPos(x, y)
+    time.sleep(max(0.0, duration))
 
 
-def typing_worker(pid: int, title: str, duration: float, holder: list) -> None:
+def prepare_typing(pid: int, title: str) -> None:
+    """Focus the editable field from the *main* thread.
+
+    SetForegroundWindow/SetFocus from a worker thread can be refused (the
+    thread has no active input queue); the field then never focuses and every
+    character is dropped. This runs inline before the typing worker starts.
+    """
+    place_window_early(pid, title)
     hwnd = wait_ready(pid, title)
-    geometry = client_geometry(hwnd) if hwnd else None
+    if not hwnd:
+        return
+    time.sleep(1.2)
+    raise_window(hwnd)
+    geometry = client_geometry(hwnd)
     if not geometry:
         return
-    time.sleep(0.6)
-    raise_window(hwnd)
+    # Activate the window first, then click the field. Without a real
+    # activation click the field click is delivered to an inactive window and
+    # the app never receives the following keystrokes.
+    activate_window(hwnd, geometry)
+    time.sleep(0.25)
     x = int(round(geometry["x"] + geometry["scale"] * BENCH_INPUT[0]))
     y = int(round(geometry["y"] + geometry["scale"] * (geometry["logical_height"] + BENCH_INPUT[1])))
-    # A real click focuses the app's real editor before any text arrives.
-    click_at(x, y)
-    time.sleep(0.3)
+    # Move onto the field with real pointer input first, the way a hand does.
+    # `SetCursorPos` alone produced no `CursorMoved` in eframe/winit, so egui
+    # had no pointer position and dropped the press (0 PointerButton events,
+    # "field not focused", 0 of 58 characters on both egui apps).
+    for dx, dy in ((-40, -12), (-20, -6), (-8, -2), (0, 0)):
+        send_mouse_move_absolute(x + dx, y + dy)
+        time.sleep(0.03)
+    send_mouse_button(0x0002)  # LEFTDOWN
+    time.sleep(0.03)
+    send_mouse_button(0x0004)  # LEFTUP
+    time.sleep(0.8)
+
+
+def type_worker(pid: int, title: str, duration: float, holder: list) -> None:
+    # Re-assert focus immediately before the character stream. A WM_KILLFOCUS
+    # can arrive after the field click when the previous app has just exited;
+    # every keystroke would then be dropped (egui-wgpu `focused = false`).
+    hwnd = find_window(pid, title, timeout=1.0)
+    if hwnd:
+        focus_window(hwnd)
+    time.sleep(0.2)
     alphabet = "abcdefghij"
     interval = 1.0 / 10.0
     deadline = time.monotonic() + duration
     typed = 0
     index = 0
     while time.monotonic() < deadline:
-        if send_unicode(alphabet[index % len(alphabet)]):
+        if send_char(alphabet[index % len(alphabet)]):
             typed += 1
         holder[0] = typed
         index += 1
         time.sleep(interval)
 
 
+def typing_worker(pid: int, title: str, duration: float, holder: list) -> None:
+    prepare_typing(pid, title)
+    type_worker(duration, holder)
+
+
 def menu_worker(pid: int, title: str, duration: float) -> None:
+    place_window_early(pid, title)
     hwnd = wait_ready(pid, title)
-    geometry = client_geometry(hwnd) if hwnd else None
+    if not hwnd:
+        return
+    raise_window(hwnd)
+    geometry = client_geometry(hwnd)
     if not geometry:
         return
-    time.sleep(0.6)
-    raise_window(hwnd)
+    time.sleep(1.2)
     x = int(round(geometry["x"] + geometry["scale"] * BENCH_MENU[0]))
     y = int(round(geometry["y"] + geometry["scale"] * (geometry["logical_height"] + BENCH_MENU[1])))
     half = max(1.0, duration / 2.0)
@@ -1474,32 +1977,147 @@ def menu_worker(pid: int, title: str, duration: float) -> None:
     time.sleep(min(3.0, half))
 
 
-def resize_worker(pid: int, title: str, duration: float) -> None:
+WM_NCHITTEST = 0x0084
+HTBOTTOMRIGHT = 17
+GA_ROOT = 2
+MOUSEEVENTF_MOVE = 0x0001
+MOUSEEVENTF_ABSOLUTE = 0x8000
+
+
+def send_mouse_move_absolute(x: int, y: int) -> bool:
+    """A real absolute pointer move (SendInput), in physical pixels."""
+    try:
+        INPUT = _send_input_api()["INPUT"]
+        width = max(2, int(user32.GetSystemMetrics(SM_CXSCREEN)))
+        height = max(2, int(user32.GetSystemMetrics(1)))  # SM_CYSCREEN
+        inp = INPUT()
+        inp.type = 0  # INPUT_MOUSE
+        inp.mi.dx = int(round(x * 65535 / (width - 1)))
+        inp.mi.dy = int(round(y * 65535 / (height - 1)))
+        inp.mi.mouseData = 0
+        inp.mi.dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE
+        inp.mi.time = 0
+        inp.mi.dwExtraInfo = 0
+        return int(user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(INPUT))) == 1
+    except (OSError, ValueError):
+        return False
+
+
+def sizing_grip(hwnd):
+    """A screen point the OS hit-tests as this window's bottom-right sizing
+    border, and that is not covered by another window (the taskbar)."""
+    rect = RECT()
+    if not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+        return None
+    root = int(hwnd)
+    for inset in range(1, 16):
+        x = int(rect.right) - inset
+        y = int(rect.bottom) - inset
+        lparam = ((y & 0xFFFF) << 16) | (x & 0xFFFF)
+        hit = int(user32.SendMessageW(hwnd, WM_NCHITTEST, 0, lparam))
+        if hit != HTBOTTOMRIGHT:
+            continue
+        under = user32.WindowFromPoint(POINT(x, y))
+        if under and int(user32.GetAncestor(under, GA_ROOT) or 0) == root:
+            return x, y
+    return None
+
+
+def drag_resize(hwnd, target_w: int, target_h: int) -> dict:
+    """Resize like a person does: press on the sizing border, move, release.
+
+    The OS runs its modal sizing loop (WM_ENTERSIZEMOVE, WM_SIZING, WM_SIZE,
+    WM_EXITSIZEMOVE) and the app sees exactly what a user drag produces. The
+    target is the *client* size in physical pixels.
+    """
+    geometry = client_geometry(hwnd)
+    if not geometry:
+        return {"ok": False, "why": "no client rect"}
+    grip = sizing_grip(hwnd)
+    if grip is None:
+        return {"ok": False, "why": "no uncovered bottom-right sizing border"}
+    dx = target_w - geometry["width"]
+    dy = target_h - geometry["height"]
+    x0, y0 = grip
+    user32.SetCursorPos(x0, y0)
+    time.sleep(0.05)
+    send_mouse_button(0x0002)  # LEFTDOWN on the border: the sizing loop starts
+    time.sleep(0.05)
+    steps = 12
+    for step in range(1, steps + 1):
+        send_mouse_move_absolute(
+            int(round(x0 + dx * step / steps)), int(round(y0 + dy * step / steps))
+        )
+        time.sleep(0.015)
+    time.sleep(0.05)
+    send_mouse_button(0x0004)  # LEFTUP: WM_EXITSIZEMOVE
+    time.sleep(0.05)
+    after = client_geometry(hwnd)
+    if not after:
+        return {"ok": False, "why": "no client rect after the drag"}
+    return {
+        "ok": abs(after["width"] - target_w) <= 2 and abs(after["height"] - target_h) <= 2,
+        "target": [target_w, target_h],
+        "client": [after["width"], after["height"]],
+    }
+
+
+class WORKAREA_RECT(ctypes.Structure):
+    _fields_ = [("left", wintypes.LONG), ("top", wintypes.LONG), ("right", wintypes.LONG), ("bottom", wintypes.LONG)]
+
+
+def resize_large_size(hwnd, scale: float) -> tuple[int, int]:
+    """The large client size: 1280x800 logical, capped to the work area.
+
+    A drag whose bottom edge reaches the work area's edge (the taskbar) makes
+    Windows Snap maximize the window vertically, and every later drag starts
+    from a snapped window. The large size is therefore the largest one whose
+    whole window stays 16 px inside the work area, the same for every app.
+    """
+    work = WORKAREA_RECT()
+    ctypes.windll.user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(work), 0)  # SPI_GETWORKAREA
+    rect = RECT()
+    user32.GetWindowRect(hwnd, ctypes.byref(rect))
+    geometry = client_geometry(hwnd) or {"width": 0, "height": 0}
+    chrome_w = (rect.right - rect.left) - geometry["width"]
+    chrome_h = (rect.bottom - rect.top) - geometry["height"]
+    margin = 16
+    max_w = work.right - margin - rect.left - chrome_w
+    max_h = work.bottom - margin - rect.top - chrome_h
+    # Whole logical pixels, so every app gets the same layout size.
+    logical_w = min(WINDOW_LOGICAL_WIDTH, math.floor(max_w / scale))
+    logical_h = min(WINDOW_LOGICAL_HEIGHT, math.floor(max_h / scale))
+    return int(round(logical_w * scale)), int(round(logical_h * scale))
+
+
+def resize_worker(pid: int, title: str, duration: float, holder: list) -> None:
+    """Shrink to 1000x700 and grow back to 1280x800 logical, by real drags.
+
+    Every pair ends at full size, so the end-of-run PrintWindow capture is the
+    same size as GUIMaker's reference. `holder[0]` collects one dict per drag.
+    """
+    place_window_early(pid, title)
     hwnd = wait_ready(pid, title)
     if not hwnd:
         return
-    time.sleep(0.6)
+    time.sleep(1.2)
     raise_window(hwnd)
-    rect = RECT()
-    if not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
-        return
     scale = monitor_scale()
-    sizes = [(1000, 700), (1280, 800)]
-    deadline = time.monotonic() + duration
-    index = 0
+    sizes = [
+        (int(round(1000 * scale)), int(round(700 * scale))),
+        resize_large_size(hwnd, scale),
+    ]
+    # Leave the last ~2.5 s of the run idle so the capture and the CPU finish
+    # snapshot see a settled full-size window.
+    deadline = time.monotonic() + max(1.0, duration - 4.5)
+    drags: list[dict] = []
+    holder[0] = drags
     while time.monotonic() < deadline:
-        logical_w, logical_h = sizes[index % len(sizes)]
-        user32.SetWindowPos(
-            hwnd,
-            -1,
-            rect.left,
-            rect.top,
-            int(logical_w * scale),
-            int(logical_h * scale),
-            0x0004,  # SWP_NOZORDER
-        )
-        index += 1
-        time.sleep(0.8)
+        for target_w, target_h in sizes:
+            drags.append(drag_resize(hwnd, target_w, target_h))
+            time.sleep(0.35)
+    # Park the pointer away from the window so the end of the run is idle.
+    user32.SetCursorPos(max(0, int(user32.GetSystemMetrics(SM_CXSCREEN)) - 10), 10)
 
 
 # ── One measured run ─────────────────────────────────────────────────────────
@@ -1539,6 +2157,10 @@ def run_once(
     exe = TARGET_DIR / "release" / f"{binary}.exe"
     if not exe.is_file():
         return {"library": lib, "run": run, "scenario": scenario, "tier": tier, "error": f"missing {exe}"}, reference_capture
+    # Let the previous process finish destroying its window and release the
+    # foreground/input state before the next app is created. Without it an app
+    # that follows GUIMaker can come up with its field unfocused.
+    time.sleep(0.5)
 
     seconds, action, _floors, has_tail = SCENARIOS[scenario]
     title = binary
@@ -1574,9 +2196,19 @@ def run_once(
         "w", suffix=".err", prefix=f"{lib}-", delete=False, encoding="utf-8"
     )
 
+    if action == "hover_button":
+        # The cursor persists across runs. Park it outside the window before
+        # the app is created, so its first pointer move is the one onto the
+        # button (a single hover transition, not hover-out + hover-in).
+        user32.SetCursorPos(max(0, int(user32.GetSystemMetrics(SM_CXSCREEN)) - 10), 10)
     started = time.perf_counter()
+    command = [str(exe), "--seconds", str(seconds), "--fonts", fonts]
+    if action == "resize":
+        # Only the resize scenario gets a sizing border, so every other
+        # scenario keeps identical window chrome for PrintWindow.
+        command.append("--resizable")
     proc = subprocess.Popen(
-        [str(exe), "--seconds", str(seconds), "--fonts", fonts],
+        command,
         stdout=out_file,
         stderr=err_file,
         env=env,
@@ -1588,9 +2220,11 @@ def run_once(
     handle = open_process(proc.pid)
     moves_holder = [0]
     typed_holder = [0]
+    resize_holder: list = [[]]
     worker = None
     if action == "hover_body":
         def sweep() -> None:
+            place_window_early(proc.pid, title)
             hwnd = wait_ready(proc.pid, title)
             time.sleep(0.3)
             moves_holder[0] = hover_sweep(hwnd or 0, seconds)
@@ -1601,8 +2235,13 @@ def run_once(
             target=button_hover_worker, args=(proc.pid, title, seconds), daemon=True
         )
     elif action == "typing":
+        # Focus from the main thread (see prepare_typing); only the character
+        # stream runs on the worker.
+        prepare_typing(proc.pid, title)
         worker = threading.Thread(
-            target=typing_worker, args=(proc.pid, title, seconds - 0.5, typed_holder), daemon=True
+            target=type_worker,
+            args=(proc.pid, title, seconds - 3.5, typed_holder),
+            daemon=True,
         )
     elif action == "menu":
         worker = threading.Thread(
@@ -1610,7 +2249,9 @@ def run_once(
         )
     elif action == "resize":
         worker = threading.Thread(
-            target=resize_worker, args=(proc.pid, title, seconds), daemon=True
+            target=resize_worker,
+            args=(proc.pid, title, seconds, resize_holder),
+            daemon=True,
         )
     if worker is not None:
         worker.start()
@@ -1769,6 +2410,123 @@ def run_once(
 
     tail_samples = cpu_samples[-60:]
     top_threads_cpu = [[tid, round(value, 6)] for tid, value in deltas[:5]]
+    # PresentMon emits no row for a single wgpu present whose swapchain is
+    # first presented while the window is still hidden (the engine presents the
+    # startup frame before showing; the clear-only floors present once). Keep
+    # the external count as null but report the app's own count, marked self.
+    reported_frames = external_frames
+    reported_frames_source = frames_source
+    if reported_frames is None and self_report["frames"] is not None:
+        reported_frames = self_report["frames"]
+        reported_frames_source = "self"
+    # A parked button hover is one present burst after the startup frames.
+    # Report the burst, not startup + burst, as the scenario's frame count.
+    interaction_frames = None
+    interaction_window_ms = None
+    if action == "hover_button" and presentmon is not None:
+        interaction_frames = presentmon.get("burst_frames")
+        interaction_window_ms = presentmon.get("burst_window_ms")
+        if interaction_frames:
+            reported_frames = interaction_frames
+            reported_frames_source = "presentmon-burst"
+
+    # Vsync evidence from the external source. A driver-level "Vertical sync:
+    # Off" overrode FIFO and produced SyncInterval 0 at ~600 fps; such a run is
+    # rejected and re-run, never summarised.
+    presentmon_sync = (presentmon or {}).get("sync_intervals")
+    presentmon_not_sync1 = (presentmon or {}).get("frames_not_sync1")
+    vsync_issue = None
+    vsync_ok = None
+    if presentmon is not None:
+        vsync_ok = presentmon_not_sync1 == 0 and presentmon_sync == [1]
+        if not vsync_ok:
+            vsync_issue = (
+                f"{presentmon_not_sync1} presents with SyncInterval != 1 "
+                f"(intervals {presentmon_sync})"
+            )
+    elif external_frames is not None:
+        vsync_issue = "no PresentMon SyncInterval evidence (wpr/self source)"
+
+    # Interaction evidence. A silent click that never reached the app is not a
+    # measurement: typing must arrive in full, a hover must send moves, and a
+    # button hover must actually paint the transition.
+    refresh_hz = display_refresh_hz() or 60.0
+    # Animations paint at the display refresh; the 90 ms fade is
+    # ceil(duration x refresh) visual changes plus the hover frame.
+    hover_expected = int(math.ceil(BUTTON_TRANSITION_MS * refresh_hz / 1000.0)) + 1
+    interaction_issue = None
+    interaction_unverified = None
+    if action == "typing":
+        sent = int(typed_holder[0])
+        received = self_report["text_chars"]
+        if sent <= 0:
+            interaction_issue = "typing sent no characters"
+        elif received is None:
+            # GUIMaker and the egui apps report the field contents; the other
+            # benches do not. Their typing is measured (characters sent and
+            # frames) but cannot be verified from inside, so it is not a reject.
+            if lib in ("guimaker", "egui"):
+                interaction_issue = (
+                    "typing not verified (app printed no bench_text_chars)"
+                )
+        elif received != sent:
+            # Every library gets the same rule: a run where the field did not
+            # receive every character is not a measurement. The egui benches
+            # also say where the characters stopped.
+            detail = []
+            if self_report["key_events"] is not None:
+                detail.append(f"{self_report['key_events']} key/text events reached egui")
+            if self_report["window_focused"] is not None:
+                detail.append(
+                    "window focused" if self_report["window_focused"] else "window not focused"
+                )
+            if self_report["focused"] is not None:
+                detail.append(
+                    "field focused" if self_report["focused"] else "field not focused"
+                )
+            interaction_issue = f"typing received {received} of {sent} characters" + (
+                f" ({', '.join(detail)})" if detail else ""
+            )
+    elif action == "hover_body" and moves_holder[0] <= 0:
+        interaction_issue = "body hover sent no pointer moves"
+    elif action == "hover_button":
+        if reported_frames is None or reported_frames < 1:
+            interaction_issue = "button hover presented no frame"
+        elif lib == "guimaker" and not (
+            max(1, hover_expected - 3) <= reported_frames <= hover_expected + 3
+        ):
+            interaction_issue = (
+                f"GUIMaker button hover presented {reported_frames} frames; "
+                f"expected about {hover_expected} at {refresh_hz:.0f} Hz "
+                f"(ceil(90 ms x refresh) + 1, including the hover and settle "
+                "frames)"
+            )
+    elif action == "menu":
+        if reported_frames is not None and reported_frames < 2:
+            interaction_issue = (
+                f"{action} interaction presented {reported_frames} frame(s)"
+            )
+    elif action == "resize":
+        drags = resize_holder[0] or []
+        applied = sum(1 for drag in drags if drag.get("ok"))
+        if not drags:
+            interaction_issue = "resize sent no drag"
+        elif applied != len(drags):
+            failed = next(drag for drag in drags if not drag.get("ok"))
+            interaction_issue = (
+                f"resize applied {applied} of {len(drags)} OS drags "
+                f"(first failure: {failed})"
+            )
+        elif reported_frames is None or reported_frames < applied:
+            # At least one present per new size: an app that does not repaint
+            # after a real resize shows stale pixels. The startup present is not
+            # counted (PresentMon does not reliably see a present made while
+            # the window is still hidden).
+            interaction_issue = (
+                f"resize presented {reported_frames} frame(s) for {applied} "
+                "real resizes (fewer than one present per new size)"
+            )
+
     row = {
         "library": lib,
         "run": run,
@@ -1779,6 +2537,7 @@ def run_once(
             timespec="seconds"
         ),
         "floor": lib in FLOOR_LIBS,
+        "floor_library": floor_name(lib, tier),
         "mode": scenario,
         "startup_ms": round(startup, 3) if startup is not None else None,
         "startup_ms_self": round(self_report["startup_ms"], 3)
@@ -1794,10 +2553,20 @@ def run_once(
         "typing_cpu_pct": round(_mean(cpu_samples), 3) if action == "typing" else None,
         "typing_chars": typed_holder[0] if action == "typing" else 0,
         "bench_text_chars": self_report["text_chars"],
-        "frames": external_frames,
+        "bench_focused": self_report["focused"],
+        "bench_key_events": self_report["key_events"],
+        "bench_window_focused": self_report["window_focused"],
+        "bench_clicks": self_report["clicks"],
+        "resize_drags": resize_holder[0] if action == "resize" else None,
+        "frames": reported_frames,
+        "frames_total": external_frames
+        if external_frames is not None
+        else self_report["frames"],
+        "interaction_frames": interaction_frames,
+        "interaction_window_ms": interaction_window_ms,
         "frames_external": external_frames,
         "frames_self": self_report["frames"],
-        "frames_source": frames_source,
+        "frames_source": reported_frames_source,
         # Legacy alias used by the Phase 9B/9C rows.
         "idle_frames": external_frames
         if external_frames is not None
@@ -1827,7 +2596,23 @@ def run_once(
         if capture
         else None,
         "backend": tier,
-        "present_mode": "fifo",
+        "present_mode": ((presentmon or {}).get("present_modes") or ["fifo"])[0],
+        "presentmon_present_modes": (presentmon or {}).get("present_modes"),
+        "presentmon_sync_intervals": presentmon_sync,
+        "presentmon_sync_counts": (presentmon or {}).get("sync_counts"),
+        "presentmon_present_runtime": (presentmon or {}).get("present_runtimes"),
+        "presentmon_frames_not_sync1": presentmon_not_sync1,
+        "presentmon_fps": (presentmon or {}).get("fps"),
+        "presentmon_frame_time_ms": (presentmon or {}).get("frame_time_ms"),
+        "vsync_ok": vsync_ok,
+        "vsync_issue": vsync_issue,
+        "display_refresh_hz": refresh_hz,
+        "hover_button_expected": hover_expected
+        if action == "hover_button"
+        else None,
+        "interaction_ok": interaction_issue is None,
+        "interaction_issue": interaction_issue,
+        "interaction_unverified": interaction_unverified,
         "present_source": present_source_used,
         "fonts": fonts,
         "versions": VERSIONS.get(lib, {}),
@@ -1837,11 +2622,228 @@ def run_once(
         "winner": None,
         "exit_code": proc.returncode,
     }
+    if self_report["frames"] is None:
+        # A crashed/failed start has only the stderr tail as evidence; keep it
+        # in the rejected row so the reason is measured, not guessed.
+        row["app_err_tail"] = err_text[-4000:]
+    warnings = []
+    if external_frames is None:
+        warnings.append(
+            "PresentMon emitted no row for this run (a single first present "
+            "presented while hidden is not captured); frames is the app's own "
+            "count (frames_source=self)"
+        )
     if pm is None and etw is None:
-        row["source_warning"] = "no external present source (PresentMon or wpr)"
-    elif external_startup is None:
-        row["source_warning"] = "external startup unavailable; startup_ms is self-reported"
+        warnings.append("no external present source (PresentMon or wpr)")
+    if external_startup is None:
+        warnings.append("external startup unavailable; startup_ms is self-reported")
+    if warnings:
+        row["source_warning"] = "; ".join(warnings)
     return row, (capture if lib == "guimaker" else reference_capture)
+
+
+# ── Rejection and the vsync pre-flight ───────────────────────────────────────
+
+
+def rejection_reason(row: dict) -> str | None:
+    """Why this run is not a measurement, or None when it is valid.
+
+    The two hard rules from the phase: a present whose SyncInterval is not 1
+    (the driver overrode FIFO) and an interaction that did not reach the app.
+    A failed PrintWindow capture is reported but not a rejection here.
+    """
+    if "error" in row:
+        return f"app error: {row['error']}"
+    if row.get("frames") is None and row.get("frames_self") is None:
+        return "no presented frame and no self-report (the app failed to start)"
+    if row.get("startup_ms") is None and row.get("startup_ms_self") is None:
+        return "no startup measurement (the app failed to start)"
+    if row.get("vsync_ok") is False:
+        return row.get("vsync_issue") or "presents with SyncInterval != 1"
+    if row.get("interaction_issue"):
+        return row["interaction_issue"]
+    return None
+
+
+def is_startup_failure(reason: str) -> bool:
+    """A deterministic failure to create the app, not a bad measurement."""
+    return (
+        reason.startswith("no presented frame")
+        or reason.startswith("no startup measurement")
+        or reason.startswith("app error")
+    )
+
+
+def write_rejects(out_dir: Path, rejects: list[dict]) -> Path:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    path = out_dir / "rejects.json"
+    merged: list[dict] = []
+    if path.exists():
+        try:
+            previous = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(previous.get("rejects"), list):
+                merged.extend(previous["rejects"])
+        except (OSError, ValueError):
+            pass
+    merged.extend(rejects)
+    path.write_text(
+        json.dumps(
+            {
+                "session_id": SESSION_ID,
+                "count": len(merged),
+                "rejects": merged,
+            },
+            indent=2,
+            sort_keys=True,
+        ),
+        encoding="utf-8",
+    )
+    return path
+
+
+VSYNC_CHECK_TARGETS = [
+    ("floor-wgpu23-vulkan", "vulkan"),
+    ("floor-wgpu23-dx12", "dx12"),
+    ("floor-wgpu22-vulkan", "vulkan"),
+    ("floor-wgpu22-dx12", "dx12"),
+    ("floor-wgpu-vulkan", "vulkan"),
+    ("floor-wgpu-dx12", "dx12"),
+    ("floor-glow", "gl"),
+    ("guimaker", "vulkan"),
+]
+
+
+def run_vsync_check(presentmon_path: str | None, out: Path) -> int:
+    """5 s of continuous presents per app; prove SyncInterval 1 at ~60 fps.
+
+    The floors and GUIMaker only present on demand, so a `--spin` mode (or
+    `BENCH_SPIN=1` for the engine app) is used *only* here. Measurement runs
+    never spin.
+    """
+    if not presentmon_path:
+        print(
+            "vsync check needs PresentMon; pass --presentmon PATH "
+            "(nothing is installed by the harness).",
+            file=sys.stderr,
+        )
+        return 2
+    out_dir = out / "vsync-check"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    refresh_hz = display_refresh_hz() or 60.0
+    tolerance = max(2.0, refresh_hz * 0.12)
+    print(
+        f"vsync check: display refresh {refresh_hz:.0f} Hz; FIFO must pace at "
+        f"{refresh_hz:.0f} fps +/- {tolerance:.1f}, SyncInterval 1"
+    )
+    entries: list[dict] = []
+    all_ok = True
+    for lib, tier in VSYNC_CHECK_TARGETS:
+        binary = binary_name(lib)
+        exe = TARGET_DIR / "release" / f"{binary}.exe"
+        entry: dict = {"library": lib, "tier": tier, "exe": str(exe)}
+        if not exe.is_file():
+            entry.update({"ok": False, "error": f"missing {exe}"})
+            entries.append(entry)
+            all_ok = False
+            print(f"vsync {lib:<20} {tier:<7} MISSING {exe}")
+            continue
+        env = dict(os.environ)
+        env["WGPU_BACKEND"] = TIER_ENV.get(tier, "vulkan")
+        env["FERROUS_PRESENT_MODE"] = "fifo"
+        env["ICED_PRESENT_MODE"] = "fifo"
+        env["BENCH_DPI_SCALE"] = f"{monitor_scale():.4f}"
+        args = [str(exe), "--seconds", "5"]
+        if lib in FLOOR_LIBS:
+            args.append("--spin")
+        else:
+            env["BENCH_SPIN"] = "1"
+        pm = PresentMonSession(
+            presentmon_path,
+            unique_path(out_dir / f"{lib}-{tier}.presentmon.csv"),
+        )
+        if not pm.start(exe.name):
+            entry.update({"ok": False, "error": pm.reason or "PresentMon did not start"})
+            entries.append(entry)
+            all_ok = False
+            print(f"vsync {lib:<20} {tier:<7} PRESENTMON FAILED: {entry['error']}")
+            continue
+        qpc0 = qpc_seconds()
+        wall0 = time.time()
+        proc = subprocess.Popen(
+            args,
+            env=env,
+            cwd=str(ROOT),
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        try:
+            proc.wait(timeout=25.0)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+            entry["error"] = "app did not exit within 25 s"
+        result = pm.stop(qpc0, proc.pid, wall0) or {}
+        sync_intervals = result.get("sync_intervals")
+        modes = result.get("present_modes") or []
+        frames = result.get("frames")
+        fps = result.get("fps")
+        not_sync1 = result.get("frames_not_sync1")
+        duration_s = result.get("duration_s") or 0.0
+        ok = (
+            entry.get("error") is None
+            and sync_intervals == [1]
+            and not_sync1 == 0
+            and frames is not None
+            and frames >= max(60, int(refresh_hz * 2.0))
+            and duration_s >= 3.0
+            and fps is not None
+            and abs(fps - refresh_hz) <= tolerance
+        )
+        entry.update(
+            {
+                "ok": ok,
+                "present_modes": modes,
+                "present_mode": modes[0] if modes else None,
+                "sync_intervals": sync_intervals,
+                "sync_counts": result.get("sync_counts"),
+                "frames": frames,
+                "fps": fps,
+                "fps_window": result.get("fps_window"),
+                "present_window_s": result.get("present_window_s"),
+                "wall_seconds": 5.0,
+                "fps_wall": round(frames / 5.0, 2) if frames is not None else None,
+                "frame_time_ms": result.get("frame_time_ms"),
+                "frames_not_sync1": not_sync1,
+                "duration_s": duration_s,
+                "present_runtimes": result.get("present_runtimes"),
+                "csv": str(pm.csv_path),
+            }
+        )
+        entries.append(entry)
+        all_ok = all_ok and ok
+        print(
+            f"vsync {lib:<20} {tier:<7} mode {modes[0] if modes else 'n/a':<26} "
+            f"SyncInterval {sync_intervals} frames {frames} "
+            f"fps {fps} window-fps {result.get('fps_window')} "
+            f"({result.get('present_window_s')} s present window) "
+            f"wall-fps {round(frames / 5.0, 1) if frames else None} not-1 {not_sync1} "
+            f"-> {'OK' if ok else 'FAIL'}"
+        )
+    path = out_dir / "vsync-check.json"
+    path.write_text(
+        json.dumps(
+            {
+                "session_id": SESSION_ID,
+                "ok": all_ok,
+                "display_refresh_hz": refresh_hz,
+                "entries": entries,
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    print(f"vsync check written to {path}")
+    return 0 if all_ok else 8
 
 
 # ── Summary ──────────────────────────────────────────────────────────────────
@@ -1926,6 +2928,7 @@ def environment_info() -> dict:
         "cpu": cpu,
         "gpus": _gpu_adapters(),
         "dpi_scale": round(monitor_scale(), 4),
+        **screen_info(),
         "python": sys.version.split()[0],
         "command": "python " + " ".join(shlex.quote(arg) for arg in sys.argv),
         "protocol": "bench/guimaker_compare/PROTOCOL.md",
@@ -1972,29 +2975,36 @@ def annotate_reasons(rows: list[dict]) -> dict:
             "startup_ms": _median(entries, "startup_ms"),
             "idle_cpu_pct": _median(entries, "idle_cpu_pct"),
             "frames_external": _median(entries, "frames_external"),
+            "frames": _median(entries, "frames"),
             "rss_bytes": _median(entries, "rss_bytes"),
             "gpu_bytes": _median(entries, "gpu_bytes"),
             "pixel_ratio": _pixel_ratio(entries),
         }
 
-    by_scenario_tier: dict[tuple[str, str], list[tuple[tuple, str]]] = (
-        collections.defaultdict(list)
-    )
-    for (scenario, tier, lib) in groups:
-        if lib in FLOOR_LIBS:
-            continue
-        values = metrics[(scenario, tier, lib)]
-        score = (
-            values["idle_cpu_pct"] if values["idle_cpu_pct"] is not None else math.inf,
-            values["frames_external"]
-            if values["frames_external"] is not None
-            else math.inf,
-            values["rss_bytes"] if values["rss_bytes"] is not None else math.inf,
-        )
-        by_scenario_tier[(scenario, tier)].append((score, lib))
-    winners = {
-        key: min(entries)[1] for key, entries in by_scenario_tier.items() if entries
-    }
+    # PROTOCOL.md section 4.1: one rule, the same function as the README.
+    winners = render_readme.winners(groups)
+
+    def overhead(key: tuple[str, str, str]):
+        """This group's medians minus the medians of its own API floor."""
+        scenario, tier, lib = key
+        floor_lib = floor_name(lib, tier)
+        if floor_lib is None:
+            return None
+        floor_values = metrics.get((scenario, tier, floor_lib))
+        if floor_values is None:
+            return None
+        app_values = metrics[key]
+        result = {"floor_library": floor_lib}
+        for name in (
+            "startup_ms",
+            "idle_cpu_pct",
+            "frames",
+            "rss_bytes",
+            "gpu_bytes",
+        ):
+            if app_values[name] is not None and floor_values[name] is not None:
+                result[name] = app_values[name] - floor_values[name]
+        return result
 
     reasons: dict[tuple[str, str, str], str] = {}
     for key, entries in groups.items():
@@ -2024,7 +3034,7 @@ def annotate_reasons(rows: list[dict]) -> dict:
         else:
             parts = []
             if lib == winner:
-                parts.append("winner (lowest idle CPU, then fewest presents)")
+                parts.append("winner (the one rule, PROTOCOL.md section 4.1)")
             elif is_baseline:
                 parts.append(f"not the winner ({winner} wins)")
             else:
@@ -2040,13 +3050,13 @@ def annotate_reasons(rows: list[dict]) -> dict:
                         f"idle CPU {_fmt(values['idle_cpu_pct'])}% "
                         f"({delta:+.2f} pp vs GUIMaker)"
                     )
-            if values["frames_external"] is not None:
-                if is_baseline or baseline is None or baseline["frames_external"] is None:
-                    parts.append(f"{_fmt(values['frames_external'])} presents")
+            if values["frames"] is not None:
+                if is_baseline or baseline is None or baseline["frames"] is None:
+                    parts.append(f"{_fmt(values['frames'])} presents")
                 else:
-                    delta = values["frames_external"] - baseline["frames_external"]
+                    delta = values["frames"] - baseline["frames"]
                     parts.append(
-                        f"{_fmt(values['frames_external'])} presents "
+                        f"{_fmt(values['frames'])} presents "
                         f"({delta:+.0f} vs GUIMaker)"
                     )
             if values["rss_bytes"] is not None:
@@ -2081,14 +3091,47 @@ def annotate_reasons(rows: list[dict]) -> dict:
                 winner_values = metrics.get((scenario, tier, winner), {})
                 parts.append(
                     f"{winner} wins with idle {_fmt(winner_values.get('idle_cpu_pct'))}% "
-                    f"and {_fmt(winner_values.get('frames_external'))} presents"
+                    f"and {_fmt(winner_values.get('frames'))} presents"
                 )
             reason = "; ".join(parts) + "."
 
+        overhead_values = overhead(key)
+        if overhead_values and lib not in FLOOR_LIBS:
+            bits = []
+            if "startup_ms" in overhead_values:
+                bits.append(f"{overhead_values['startup_ms']:+.0f} ms startup")
+            if "idle_cpu_pct" in overhead_values:
+                bits.append(f"{overhead_values['idle_cpu_pct']:+.2f} pp CPU")
+            if "frames" in overhead_values:
+                bits.append(f"{overhead_values['frames']:+.0f} presents")
+            if "rss_bytes" in overhead_values:
+                bits.append(
+                    f"{overhead_values['rss_bytes'] / (1024 * 1024):+.1f} MB RSS"
+                )
+            if "gpu_bytes" in overhead_values:
+                bits.append(
+                    f"{overhead_values['gpu_bytes'] / (1024 * 1024):+.1f} MB GPU"
+                )
+            if bits:
+                reason += (
+                    " Above its own API floor "
+                    f"`{overhead_values['floor_library']}`: "
+                    + ", ".join(bits)
+                    + "."
+                )
+
+        notes = {
+            entry.get("interaction_unverified")
+            for entry in entries
+            if entry.get("interaction_unverified")
+        }
+        if notes:
+            reason += " " + "; ".join(sorted(notes)) + "."
         reasons[key] = reason
         for entry in entries:
             entry["reason"] = reason
             entry["winner"] = winner
+            entry["overhead"] = overhead_values
     return {
         "session_id": SESSION_ID,
         "winners": {f"{scenario}/{tier}": lib for (scenario, tier), lib in winners.items()},
@@ -2111,6 +3154,7 @@ def summarise(rows: list[dict], tiers: list[str], interactive_tier: str) -> dict
         "startup_ms",
         "idle_cpu_pct",
         "tail_cpu_pct",
+        "frames",
         "frames_external",
         "rss_bytes",
         "gpu_bytes",
@@ -2133,25 +3177,21 @@ def summarise(rows: list[dict], tiers: list[str], interactive_tier: str) -> dict
         target.setdefault(scenario, {}).setdefault(tier, {})[lib] = stats
 
     for lib in ALL_LIBS:
-        best = None
-        for tier in tiers:
-            entries = groups.get(("idle6", tier, lib), [])
-            if not entries:
-                continue
-            cpu = statistics.median([e["idle_cpu_pct"] for e in entries])
-            frames = statistics.median(
-                [e["frames_external"] for e in entries if e.get("frames_external") is not None]
-                or [float("inf")]
-            )
-            score = (frames, cpu)
-            if best is None or score < best[0]:
-                best = (score, tier, cpu, frames)
-        if best is not None:
-            summary["best_backend"][lib] = {
-                "tier": best[1],
-                "idle_cpu_pct": round(best[2], 3),
-                "frames_external": best[3],
-            }
+        options = {
+            tier: groups[("idle6", tier, lib)]
+            for tier in tiers
+            if groups.get(("idle6", tier, lib))
+        }
+        if not options:
+            continue
+        medians = {tier: render_readme.rank_medians(entries) for tier, entries in options.items()}
+        best = render_readme.pick_best(medians)
+        summary["best_backend"][lib] = {
+            "tier": best,
+            "rule": "PROTOCOL.md section 4.1",
+            "medians": medians[best],
+            "candidates": sorted(options),
+        }
     summary["interactive_tier"] = interactive_tier
     return summary
 
@@ -2194,7 +3234,8 @@ def print_summary(summary: dict, tiers: list[str], interactive_tier: str) -> Non
         for lib, best in summary["best_backend"].items():
             print(
                 f"  {lib:<18} tier {best['tier']:<7} "
-                f"idle {best['idle_cpu_pct']:.2f} %  frames {best['frames_external']}"
+                f"cpu {best['medians'].get('cpu_pct')} %  presents {best['medians'].get('presents')}  "
+                f"startup {best['medians'].get('startup_ms')} ms"
             )
 
 
@@ -2280,6 +3321,16 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="refresh both READMEs from existing results and exit (no measurement)",
     )
+    parser.add_argument(
+        "--vsync-check",
+        action="store_true",
+        help="run 5 s of continuous presents per backend and prove SyncInterval 1",
+    )
+    parser.add_argument(
+        "--summary-only",
+        action="store_true",
+        help="annotate existing rows and rebuild summary.json (no measurement)",
+    )
     # Legacy flags map onto scenarios.
     parser.add_argument("--hover", action="store_true")
     parser.add_argument("--typing", action="store_true")
@@ -2288,12 +3339,98 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
+def summarise_only(args: argparse.Namespace) -> int:
+    """Rebuild summary.json and the per-row reasons from the accumulated JSON."""
+
+    rows, session_id = render_readme.load_rows(args.out)
+    if not rows:
+        print(f"no Phase 9D rows in {args.out}", file=sys.stderr)
+        return 1
+    # The floor check runs before anything is ranked: a cell that starts below
+    # its own raw-API floor never enters a table, a reason or a winner.
+    violations = render_readme.floor_check(render_readme.group(rows))
+    for row in rows:
+        key = (row["scenario"], row["tier"], row["library"])
+        if key in violations:
+            row["floor_check"] = violations[key]
+    valid_rows = [
+        row
+        for row in rows
+        if (row["scenario"], row["tier"], row["library"]) not in violations
+    ]
+    reasons = annotate_reasons(valid_rows)
+    tiers = list(args.tier or ["vulkan", "dx12", "gl"])
+    summary = summarise(valid_rows, tiers, args.interactive_tier)
+    summary["floor_check"] = {
+        "rule": render_readme.FLOOR_CHECK_RULE,
+        "rejected": {
+            f"{scenario}/{tier}/{lib}": reason
+            for (scenario, tier, lib), reason in sorted(violations.items())
+        },
+    }
+    summary["sessions"] = render_readme.sessions_of(rows)
+    environment = environment_info()
+    if session_id:
+        environment["session_id"] = session_id
+    environment["sessions"] = render_readme.sessions_of(rows)
+    summary["environment"] = environment
+    summary["winners"] = reasons.get("winners", {})
+    summary["reasons"] = reasons
+    rejects: list[dict] = []
+    path = args.out / "rejects.json"
+    if path.exists():
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(payload.get("rejects"), list):
+                rejects = payload["rejects"]
+        except (OSError, ValueError):
+            pass
+    summary["rejects"] = {"count": len(rejects), "file": "rejects.json"}
+    (args.out / "summary.json").write_text(
+        json.dumps(summary, indent=2, sort_keys=True), encoding="utf-8"
+    )
+    # Write the global (all-scenario) reasons back so render_readme sees them.
+    # The session is part of the key: an older session's file for the same
+    # cell/run must never be overwritten by a newer row.
+    by_key = {
+        (row["scenario"], row["tier"], row["library"], row["run"], row.get("session_id")): row
+        for row in rows
+    }
+    for row_path in args.out.rglob("*-run*.json"):
+        if "fonts-default" in row_path.parts or "not-measured" in row_path.parts:
+            continue
+        try:
+            row = json.loads(row_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        key = (
+            row.get("scenario"),
+            row.get("tier"),
+            row.get("library"),
+            row.get("run"),
+            row.get("session_id"),
+        )
+        if key in by_key:
+            row_path.write_text(json.dumps(by_key[key], indent=2), encoding="utf-8")
+    print_summary(summary, tiers, args.interactive_tier)
+    if violations:
+        print("FLOOR CHECK: rejected cells (startup below the app's own floor):", file=sys.stderr)
+        for (scenario, tier, lib), reason in sorted(violations.items()):
+            print(f"  {scenario}/{tier}/{lib}: {reason}", file=sys.stderr)
+    return 0
+
+
 def main() -> int:
     global TARGET_DIR
     args = parse_args()
     TARGET_DIR = args.target_dir
     enable_dpi_awareness()
 
+    if args.vsync_check:
+        return run_vsync_check(find_presentmon(args.presentmon), args.out)
+
+    if args.summary_only:
+        return summarise_only(args)
     if args.render_only:
         import render_readme
 
@@ -2373,6 +3510,9 @@ def main() -> int:
     base_out = args.out if args.fonts == "roboto" else args.out / "fonts-default"
     rows: list[dict] = []
     written: list[tuple[Path, dict]] = []
+    rejects: list[dict] = []
+    max_attempts = 5
+    hard_fail = False
     # One GUIMaker reference capture per (scenario, tier), reused across runs so
     # an even run (reversed order) still diffs against it.
     references: dict[tuple[str, str], dict] = {}
@@ -2385,6 +3525,41 @@ def main() -> int:
                 libs = [lib for lib in libs if lib not in FLOOR_LIBS]
             if only:
                 libs = [lib for lib in libs if lib in only]
+            if (
+                libs
+                and "guimaker" not in libs
+                and "guimaker" in LIB_TIERS[tier]
+                and (scenario, tier) not in references
+            ):
+                # A partial re-measurement still diffs against a GUIMaker
+                # capture of this scenario/tier: one reference-only run whose
+                # row is kept under references/ and never enters a table.
+                ref_dir = base_out / "references" / f"{scenario}-{tier}"
+                ref_dir.mkdir(parents=True, exist_ok=True)
+                ref_row, reference = run_once(
+                    "guimaker",
+                    scenario,
+                    tier,
+                    0,
+                    args.fonts,
+                    args.present_source if presentmon else "wpr",
+                    presentmon,
+                    args.save_captures,
+                    ref_dir,
+                    not args.no_wake_etw,
+                    None,
+                )
+                ref_row["reference_only"] = True
+                unique_path(ref_dir / "guimaker-reference.json").write_text(
+                    json.dumps(ref_row, indent=2), encoding="utf-8"
+                )
+                if reference is not None:
+                    references[(scenario, tier)] = reference
+                else:
+                    print(
+                        f"warning: no GUIMaker reference capture for {scenario}/{tier}",
+                        file=sys.stderr,
+                    )
             for run in range(1, args.runs + 1):
                 order = libs if run % 2 == 1 else list(reversed(libs))
                 run_dir = (
@@ -2394,21 +3569,86 @@ def main() -> int:
                 )
                 run_dir.mkdir(parents=True, exist_ok=True)
                 for lib in order:
-                    row, reference = run_once(
-                        lib,
-                        scenario,
-                        tier,
-                        run,
-                        args.fonts,
-                        args.present_source if presentmon else "wpr",
-                        presentmon,
-                        args.save_captures,
-                        run_dir,
-                        not args.no_wake_etw,
-                        references.get((scenario, tier)),
-                    )
-                    if reference is not None:
-                        references[(scenario, tier)] = reference
+                    attempt = 0
+                    skipped = False
+                    while True:
+                        attempt += 1
+                        row, reference = run_once(
+                            lib,
+                            scenario,
+                            tier,
+                            run,
+                            args.fonts,
+                            args.present_source if presentmon else "wpr",
+                            presentmon,
+                            args.save_captures,
+                            run_dir,
+                            not args.no_wake_etw,
+                            references.get((scenario, tier)),
+                        )
+                        reason = rejection_reason(row)
+                        if reason is None:
+                            if reference is not None:
+                                references[(scenario, tier)] = reference
+                            break
+                        row["rejected"] = True
+                        row["reject_reason"] = reason
+                        rejects.append(row)
+                        reject_path = unique_path(
+                            base_out
+                            / "rejects"
+                            / f"reject-{scenario}-{tier}-{lib}-run{run}-attempt{attempt}.json"
+                        )
+                        reject_path.parent.mkdir(parents=True, exist_ok=True)
+                        reject_path.write_text(
+                            json.dumps(row, indent=2), encoding="utf-8"
+                        )
+                        print(
+                            f"REJECT {scenario}/{tier} {lib} run {run} "
+                            f"attempt {attempt}: {reason}",
+                            file=sys.stderr,
+                        )
+                        if attempt >= max_attempts:
+                            if "missing" in reason:
+                                # A missing binary is a harness/setup error:
+                                # no later cell can be measured either.
+                                hard_fail = True
+                                break
+                            # A deterministic app/tier failure (no start,
+                            # iced resize, eframe focus, ...) is recorded as
+                            # not measured and the rest of the protocol
+                            # continues. The rejects keep the measured reason.
+                            skipped = True
+                            break
+                    if hard_fail:
+                        break
+                    if skipped:
+                        placeholder = {
+                            "library": lib,
+                            "run": run,
+                            "scenario": scenario,
+                            "tier": tier,
+                            "session_id": SESSION_ID,
+                            "error": row.get("reject_reason") or "app failed to start",
+                            "rejected": True,
+                            "measured": False,
+                            "app_err_tail": row.get("app_err_tail"),
+                        }
+                        path = unique_path(
+                            base_out
+                            / "not-measured"
+                            / f"{scenario}-{tier}-{lib}-run{run}.json"
+                        )
+                        path.parent.mkdir(parents=True, exist_ok=True)
+                        path.write_text(
+                            json.dumps(placeholder, indent=2), encoding="utf-8"
+                        )
+                        print(
+                            f"NOT MEASURED {scenario}/{tier} {lib}: "
+                            f"{placeholder['error']}",
+                            file=sys.stderr,
+                        )
+                        continue
                     rows.append(row)
                     path = unique_path(run_dir / f"{lib}-run{run}.json")
                     written.append((path, row))
@@ -2417,23 +3657,47 @@ def main() -> int:
                         f"{scenario}/{tier} {lib} run {run}: "
                         f"startup {row.get('startup_ms')} ms, "
                         f"idle {row.get('idle_cpu_pct')} %, "
-                        f"frames {row.get('frames_external')} "
+                        f"frames {row.get('frames')} "
                         f"({row.get('frames_source')}), "
+                        f"sync {row.get('presentmon_sync_intervals')}, "
                         f"rss {row.get('rss_bytes')} B"
                     )
                     if row.get("frames_external") is None and not args.allow_self_report:
-                        print(
-                            "ERROR: no external presented-frame count; the run is not a "
-                            "measurement (see PROTOCOL.md section 1).",
-                            file=sys.stderr,
-                        )
-                        return 5
+                        if row.get("frames_source") == "self" and row.get("frames_self") is not None:
+                            print(
+                                "note: PresentMon emitted no row for the single startup "
+                                "present; frames_self is reported (documented limitation).",
+                                file=sys.stderr,
+                            )
+                        else:
+                            print(
+                                "ERROR: no external presented-frame count; the run is not a "
+                                "measurement (see PROTOCOL.md section 1).",
+                                file=sys.stderr,
+                            )
+                            return 5
                     if not row.get("capture_ok"):
                         print(
                             f"warning: PrintWindow capture failed for {lib} "
                             f"({scenario}/{tier}); pixel_diff is not comparable",
                             file=sys.stderr,
                         )
+                if hard_fail:
+                    break
+            if hard_fail:
+                break
+        if hard_fail:
+            break
+
+    write_rejects(base_out, rejects)
+    if hard_fail:
+        print(
+            "STOP: a run was rejected more than "
+            f"{max_attempts} times; no summary was produced. "
+            f"{len(rejects)} rejected run(s) are in {base_out / 'rejects.json'}.",
+            file=sys.stderr,
+        )
+        return 6
 
     reasons = annotate_reasons(rows)
     # Persist the annotated rows so the README generator can enforce `reason`.
@@ -2441,16 +3705,30 @@ def main() -> int:
         path.write_text(json.dumps(row, indent=2), encoding="utf-8")
 
     environment = environment_info()
-    (base_out / "environment.json").write_text(
+    # One environment file per session; `environment.json` keeps the first
+    # session's record and is never replaced.
+    (base_out / f"environment-{SESSION_ID}.json").write_text(
         json.dumps(environment, indent=2, sort_keys=True), encoding="utf-8"
     )
-    summary = summarise(rows, tiers, args.interactive_tier)
-    summary["environment"] = environment
-    summary["reasons"] = reasons
-    (base_out / "summary.json").write_text(
-        json.dumps(summary, indent=2, sort_keys=True), encoding="utf-8"
-    )
-    print_summary(summary, tiers, args.interactive_tier)
+    if not (base_out / "environment.json").exists():
+        (base_out / "environment.json").write_text(
+            json.dumps(environment, indent=2, sort_keys=True), encoding="utf-8"
+        )
+    if args.fonts != "roboto":
+        summary = summarise(rows, tiers, args.interactive_tier)
+        summary["environment"] = environment
+        summary["reasons"] = reasons
+        summary["rejects"] = {"count": len(rejects), "file": "rejects.json"}
+        (base_out / "summary.json").write_text(
+            json.dumps(summary, indent=2, sort_keys=True), encoding="utf-8"
+        )
+        print_summary(summary, tiers, args.interactive_tier)
+    else:
+        # The summary covers every cell, each from its newest session, so a
+        # partial re-measurement updates only its own cells.
+        status = summarise_only(args)
+        if status != 0:
+            return status
 
     if args.write_readme:
         import render_readme

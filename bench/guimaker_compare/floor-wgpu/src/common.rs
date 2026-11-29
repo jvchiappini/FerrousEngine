@@ -37,6 +37,9 @@ struct App {
     started: Instant,
     backends: wgpu::Backends,
     title: &'static str,
+    /// Vsync pre-flight only: present continuously for the requested seconds.
+    /// Measurement runs never pass it; the floor still presents once and idles.
+    spin: bool,
 }
 
 fn parse_seconds() -> f64 {
@@ -49,6 +52,7 @@ fn parse_seconds() -> f64 {
 
 pub fn run(backends: wgpu::Backends, title: &'static str, backend_name: &'static str) {
     let seconds = parse_seconds();
+    let spin = std::env::args().any(|arg| arg == "--spin");
     let started = Instant::now();
     let frames = Arc::new(AtomicU64::new(0));
     let counter = Arc::clone(&frames);
@@ -70,6 +74,7 @@ pub fn run(backends: wgpu::Backends, title: &'static str, backend_name: &'static
         started,
         backends,
         title,
+        spin,
     };
     event_loop.run_app(&mut app).unwrap();
 }
@@ -212,6 +217,11 @@ impl ApplicationHandler for App {
                 }
                 if let Some(gfx) = self.gfx.as_mut() {
                     render(gfx);
+                }
+                if self.spin {
+                    if let Some(gfx) = self.gfx.as_ref() {
+                        gfx.window.request_redraw();
+                    }
                 }
             }
             _ => {}

@@ -33,6 +33,24 @@ An app that draws less is not lighter; its pixel diff will say so.
 6. When PresentMon is the present source, an ETW `wpr` capture is still started
    for **context switches** unless `--no-wake-etw` is passed. `wakeups_source`
    records which source produced the numbers.
+7. **One startup clock origin.** When PresentMon emits no row for the first
+   present (a single present while the window is still hidden), `startup_ms`
+   falls back to the app's own `startup_ms` (`startup_source: self`). That
+   clock starts on the **first line of `main`** in every app and every floor
+   (`Instant::now()`; GUIMaker calls `startup::begin_from_env()`). Starting it
+   later (eframe's app constructor, iced's boot closure, after the event
+   loop) hides the platform startup; egui/glow reported 3 ms that way.
+8. **Floor check.** No app may start below its own raw-API floor (same tier,
+   same wgpu/glow version). A cell (scenario, tier, app) whose median startup
+   is more than **10 %** below the fastest run of its floor is rejected: it
+   is listed in the README's "Floor check" section and in
+   `summary.json.floor_check`, and it never enters a table, a reason or a
+   winner. The 10 % is measured: the same GUIMaker binary's median startup
+   spans 485..520 ms across the scenarios of one session. The floors create
+   instance, window, surface, adapter and device in sequence, so an engine
+   that overlaps them (GUIMaker's GPU probe thread) may land inside that
+   band, never far below it. Interactive cells are checked against the idle
+   floor of the same tier.
 
 ## 2. Identical conditions
 
@@ -101,8 +119,29 @@ One table per tier, always including the raw-API floor app:
 | GL | GUIMaker, egui/glow, Slint/femtovg | `floor-glow` |
 
 `floor-wgpu-gl` is also built and can be run as the wgpu-on-GL floor. A final
-table, **"each library's best backend on this OS"**, is computed from the idle
-runs: lowest external frames, then lowest idle CPU.
+table, **"each library's best backend on this OS"**, is computed from the
+idle-6 s cells with the rule in section 4.1.
+
+### 4.1 The one "best" rule
+
+One rule, and one function (`render_readme.pick_best`, imported by
+`run_compare.py`), picks **every** winner: the winner of each scenario/tier
+table and each library's best backend. It compares the candidates' medians,
+key by key, and keeps the candidates within that key's noise band of the
+lowest value:
+
+| Order | Key | Band (a tie inside it) |
+|---|---|---|
+| 1 | presents (external; the app's own count when PresentMon has no row) | 0 |
+| 2 | CPU % (idle CPU for idle cells, the scenario CPU otherwise) | 0.05 pp |
+| 3 | startup ms | 5 % of the lowest |
+| 4 | RSS | 1 % of the lowest |
+| 5 | GPU memory | 1 % of the lowest |
+
+The first sole survivor wins. If several survive every key, the lowest median
+startup wins. A missing value never survives a key another candidate measured.
+Cells rejected by the floor check are not candidates. The same rule applies to
+every library; no library has its own.
 
 The floors are tiny binaries in this workspace that only clear the window and
 idle. They use the same CLI (`--seconds`, `--fonts`) and print the same
@@ -139,7 +178,7 @@ App order alternates (forward on odd runs, reversed on even runs).
 | `hover_body` | 6 s | pointer sweeps the body |
 | `hover_button` | 6 s | pointer parks on the bench button |
 | `typing` | 10 s | a **real click** on the editable field, then 10 chars/s |
-| `resize` | 8 s | programmatic 1000x700 ↔ 1280x800 toggles |
+| `resize` | 8 s | real OS sizing drags: 1000x700 ↔ 1280x800 logical |
 | `menu` | 8 s | click the bench menu open, then click it closed |
 
 Every app (including GUIMaker) exposes the same editable field, hoverable
@@ -152,6 +191,34 @@ field `x=40 w=320`, button `x=380 w=140`, menu `x=540 w=140`, strip top at
 `idle6`/`idle30` run on every tier (floors included). Interactive scenarios run
 on one tier (`--interactive-tier`, default Vulkan) so the tables stay
 comparable.
+
+- **Typing** is the same rule for every library: a run where the field did not
+  receive every character sent is rejected, never marked "unverified". The
+  egui apps also print `bench_key_events`, `bench_window_focused` and
+  `bench_focused`, so a rejection says where the characters stopped.
+- **Resize** is a real OS resize. Only this scenario passes `--resizable`
+  (every other scenario keeps identical, non-resizable chrome for
+  PrintWindow). The harness finds the bottom-right sizing border with
+  `WM_NCHITTEST` (`HTBOTTOMRIGHT`, not covered by another window), presses
+  with `SendInput`, moves in steps and releases, so the OS runs its modal
+  sizing loop (`WM_ENTERSIZEMOVE` … `WM_EXITSIZEMOVE`). Targets are **client
+  sizes in physical pixels** (`round(logical x monitor scale)`), checked with
+  `GetClientRect` within 2 px: 1000x700 logical and the large size, which is
+  1280x800 logical capped so the whole window stays 16 px inside the work
+  area (a drag that reaches the taskbar edge makes Windows Snap maximize the
+  window vertically). Each pair ends at the large size, before the capture,
+  the same for every app. A run is rejected if a drag does not reach its
+  size, or if the app presents fewer than one frame per new size. The
+  startup present is not counted: PresentMon does not reliably see it.
+- **Self-reported frames count real redraws.** When PresentMon has no row (an
+  app that presents once per freshly configured swapchain, like iced and
+  ImGui on resize), `frames` falls back to the app's own count, which must
+  count redraws: iced counts them with a 1x1 `FrameProbe` widget whose `draw`
+  runs on every redraw, because iced does not call `view()` after a resize.
+- **Real pointer input before a click.** The typing field click is preceded by
+  `SendInput` pointer moves onto the field. `SetCursorPos` alone produced no
+  `CursorMoved` in winit, so eframe had no pointer position and dropped the
+  press (both egui apps received 0 of 58 characters).
 
 ## 7. Host prerequisites
 
@@ -198,8 +265,11 @@ marked block in both READMEs:
 
 - Targets: the repository root `README.md` and `crates/guimaker/README.md`.
   Nothing outside the markers is touched (the backend-choice section stays).
-- It reads only the JSON under `results/`, never hand-typed numbers. It uses
-  the newest Phase 9D `session_id` and ignores the older Phase 9B/9C shapes.
+- It reads only the JSON under `results/`, never hand-typed numbers. Each cell
+  (scenario, tier, app) comes from the **newest Phase 9D session that
+  measured it**, so a partial re-measurement replaces only its own cells and
+  no file is overwritten or deleted. Older Phase 9B/9C shapes are ignored.
+  `summary.json` is rebuilt the same way after every measurement.
 - It requires a non-empty measured `reason` on every row and fails loudly when
   one is missing. `run_compare.py` annotates every row after measuring.
 - It never omits an app: missing apps are listed as `not measured`, and extra
@@ -248,6 +318,9 @@ PresentMon discovery: `--presentmon "C:\path\PresentMon.exe"` or
   breaks, the Slint row is marked and the equal-font table must not include it.
 - iced 0.13 exposes the wgpu backend/present mode only through environment
   variables (`WGPU_BACKEND`, `ICED_PRESENT_MODE`); the harness sets both.
+- eframe 0.29 enables only wgpu's `metal`, `webgpu` and `wgsl` features. The
+  egui-wgpu bench names `wgpu = "=22.1.0"` with `dx12`, or a `-p` build has
+  no DX12 backend (`CreateSurfaceError(FailedToCreateSurfaceForAnyBackend({}))`).
 - eframe (egui-wgpu) chooses `Bgra8Unorm` rather than `Bgra8UnormSrgb` for its
   surface; it is 8-bit and egui applies gamma correction in its shader. GUIMaker,
   ImGui and the floors use an explicit sRGB format. This is recorded rather than

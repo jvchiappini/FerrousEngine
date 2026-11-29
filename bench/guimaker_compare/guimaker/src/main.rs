@@ -82,12 +82,8 @@ impl Model {
             .field
             .view_with_focus(self.field_focused, |_| StartMsg::Settings)
             .width(SizeSpec::Px(320.0));
-        let action = button(
-            "Bench button",
-            ButtonVariant::Secondary,
-            StartMsg::Browse,
-        )
-        .width(SizeSpec::Px(140.0));
+        let action = button("Bench button", ButtonVariant::Secondary, StartMsg::Browse)
+            .width(SizeSpec::Px(140.0));
         // The bench menu reuses the Docs message because the start-screen
         // recipe's `StartMsg` is fixed; the menu is a bench-only control.
         let menu = button("Bench menu", ButtonVariant::Secondary, StartMsg::Docs)
@@ -174,6 +170,12 @@ impl GuiApp for Model {
         if self.started.elapsed().as_secs_f64() >= self.seconds {
             ctx.request_exit();
         }
+        // Vsync pre-flight only (`BENCH_SPIN=1`): keep presenting so
+        // PresentMon can prove SyncInterval 1 at ~60 fps. Measurement runs
+        // never set it and stay on-demand.
+        if std::env::var_os("BENCH_SPIN").is_some() {
+            ctx.request_redraw();
+        }
     }
 }
 
@@ -190,6 +192,11 @@ fn bench_scale() -> f64 {
 }
 
 fn main() {
+    // Startup origin: the first line of `main`, like every bench app. The
+    // engine trace origin is the first `startup::begin`, so take it here
+    // instead of inside `App::run` (the harness sets FERROUS_TRACE_STARTUP).
+    ferrous_engine::startup::begin_from_env();
+    let resizable = std::env::args().any(|arg| arg == "--resizable");
     let seconds = parse_arg("--seconds")
         .and_then(|value| value.parse().ok())
         .unwrap_or(8.0);
@@ -205,8 +212,9 @@ fn main() {
         .with_title("guimaker-compare-guimaker")
         .with_size(width, height)
         // Same window chrome as the other apps, so PrintWindow captures have
-        // the same bounds; the resize scenario still resizes programmatically.
-        .with_resizable(false)
+        // the same bounds. Only the resize scenario passes `--resizable`, so
+        // the harness can drag the real sizing border.
+        .with_resizable(resizable)
         .with_mode(AppMode::Flat2D)
         .with_vsync(true)
         .with_redraw_policy(RedrawPolicy::OnDemand)

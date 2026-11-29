@@ -1,0 +1,11 @@
+{
+  "library": "iced",
+  "run": 2,
+  "scenario": "resize",
+  "tier": "vulkan",
+  "session_id": "20261129T152723Z",
+  "error": "resize interaction presented 1 frame(s)",
+  "rejected": true,
+  "measured": false,
+  "app_err_tail": null
+}

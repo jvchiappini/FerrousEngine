@@ -1,0 +1,79 @@
+{
+  "egui": {
+    "eframe": "0.29.1",
+    "egui": "0.29.1",
+    "glow": "0.13.1",
+    "winit": "0.30.13"
+  },
+  "egui-wgpu": {
+    "eframe": "0.29.1",
+    "egui-wgpu": "0.29.1",
+    "wgpu": "22.1.0",
+    "winit": "0.30.13"
+  },
+  "floor-glow": {
+    "glow": "0.13.1",
+    "glutin": "0.32.3",
+    "glutin-winit": "0.5.0",
+    "winit": "0.30.13"
+  },
+  "floor-wgpu-dx12": {
+    "wgpu": "29.0.4",
+    "winit": "0.30.13"
+  },
+  "floor-wgpu-gl": {
+    "wgpu": "29.0.4",
+    "winit": "0.30.13"
+  },
+  "floor-wgpu-vulkan": {
+    "wgpu": "29.0.4",
+    "winit": "0.30.13"
+  },
+  "floor-wgpu22-dx12": {
+    "wgpu": "22.1.0",
+    "winit": "0.30.13"
+  },
+  "floor-wgpu22-gl": {
+    "wgpu": "22.1.0",
+    "winit": "0.30.13"
+  },
+  "floor-wgpu22-vulkan": {
+    "wgpu": "22.1.0",
+    "winit": "0.30.13"
+  },
+  "floor-wgpu23-dx12": {
+    "wgpu": "23.0.1",
+    "winit": "0.30.13"
+  },
+  "floor-wgpu23-gl": {
+    "wgpu": "23.0.1",
+    "winit": "0.30.13"
+  },
+  "floor-wgpu23-vulkan": {
+    "wgpu": "23.0.1",
+    "winit": "0.30.13"
+  },
+  "guimaker": {
+    "ferrous_engine": "0.1.0 (workspace)",
+    "wgpu": "23.0.1",
+    "winit": "0.30.13"
+  },
+  "iced": {
+    "iced": "0.13.1",
+    "iced_wgpu": "0.13.5",
+    "wgpu": "22.1.0",
+    "winit": "0.30.13"
+  },
+  "imgui": {
+    "imgui": "0.12.0",
+    "imgui-wgpu": "0.28.0",
+    "imgui-winit-support": "0.13.0",
+    "wgpu": "29.0.4",
+    "winit": "0.30.13"
+  },
+  "slint": {
+    "i-slint-renderer-femtovg": "1.7.2",
+    "slint": "1.7.2",
+    "winit": "0.30.13"
+  }
+}

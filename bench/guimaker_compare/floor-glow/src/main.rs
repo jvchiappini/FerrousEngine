@@ -35,6 +35,9 @@ struct App {
     gfx: Option<Gfx>,
     frames: Arc<AtomicU64>,
     started: Instant,
+    /// Vsync pre-flight only: present continuously for the requested seconds.
+    /// Measurement runs never pass it; the floor still presents once and idles.
+    spin: bool,
 }
 
 fn parse_seconds() -> f64 {
@@ -153,6 +156,11 @@ impl ApplicationHandler for App {
                 if let Some(gfx) = self.gfx.as_mut() {
                     render(gfx);
                 }
+                if self.spin {
+                    if let Some(gfx) = self.gfx.as_ref() {
+                        gfx.window.request_redraw();
+                    }
+                }
             }
             _ => {}
         }
@@ -180,6 +188,7 @@ fn main() {
         gfx: None,
         frames,
         started,
+        spin: std::env::args().any(|arg| arg == "--spin"),
     };
     event_loop.run_app(&mut app).unwrap();
 }

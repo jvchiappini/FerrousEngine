@@ -1,0 +1,775 @@
+{
+  "best_backend": {
+    "egui": {
+      "frames_external": Infinity,
+      "idle_cpu_pct": 0.03,
+      "tier": "gl"
+    },
+    "egui-wgpu": {
+      "frames_external": 15,
+      "idle_cpu_pct": 0.03,
+      "tier": "vulkan"
+    },
+    "floor-glow": {
+      "frames_external": Infinity,
+      "idle_cpu_pct": 0.0,
+      "tier": "gl"
+    },
+    "floor-wgpu-dx12": {
+      "frames_external": Infinity,
+      "idle_cpu_pct": 0.0,
+      "tier": "dx12"
+    },
+    "floor-wgpu-vulkan": {
+      "frames_external": Infinity,
+      "idle_cpu_pct": 0.0,
+      "tier": "vulkan"
+    },
+    "floor-wgpu22-dx12": {
+      "frames_external": Infinity,
+      "idle_cpu_pct": 0.0,
+      "tier": "dx12"
+    },
+    "floor-wgpu22-vulkan": {
+      "frames_external": Infinity,
+      "idle_cpu_pct": 0.0,
+      "tier": "vulkan"
+    },
+    "floor-wgpu23-dx12": {
+      "frames_external": Infinity,
+      "idle_cpu_pct": 0.0,
+      "tier": "dx12"
+    },
+    "floor-wgpu23-gl": {
+      "frames_external": Infinity,
+      "idle_cpu_pct": 0.0,
+      "tier": "gl"
+    },
+    "floor-wgpu23-vulkan": {
+      "frames_external": Infinity,
+      "idle_cpu_pct": 0.03,
+      "tier": "vulkan"
+    },
+    "guimaker": {
+      "frames_external": 7.0,
+      "idle_cpu_pct": 0.0,
+      "tier": "dx12"
+    },
+    "iced": {
+      "frames_external": Infinity,
+      "idle_cpu_pct": 0.0,
+      "tier": "vulkan"
+    },
+    "imgui": {
+      "frames_external": Infinity,
+      "idle_cpu_pct": 0.0,
+      "tier": "dx12"
+    },
+    "slint": {
+      "frames_external": Infinity,
+      "idle_cpu_pct": 0.0,
+      "tier": "gl"
+    }
+  },
+  "environment": {
+    "command": "python run_compare.py --confirmed-host-free --runs 5 --scenario idle6 --fonts default --tier vulkan --tier dx12 --tier gl --presentmon 'C:\\Users\\jvchi\\CARPETAS\\FerrousEngine\\out\\tools\\PresentMon-2.6.0-x64.exe'",
+    "cpu": "AMD Ryzen 5 8645HS w/ Radeon 760M Graphics",
+    "display_refresh_hz": 144.0,
+    "dpi_awareness": 2,
+    "dpi_scale": 1.25,
+    "gpus": [
+      {
+        "driver_version": "32.0.32029.2010",
+        "name": "AMD Radeon(TM) Graphics"
+      },
+      {
+        "driver_version": "32.0.15.9282",
+        "name": "NVIDIA GeForce RTX 4050 Laptop GPU"
+      }
+    ],
+    "host": "IngChiappini",
+    "measurement_date": "2026-11-29T18:15:53+00:00",
+    "os": "Windows 10 Home 25H2 (build 26200)",
+    "platform": "Windows-11-10.0.26200-SP0",
+    "protocol": "bench/guimaker_compare/PROTOCOL.md",
+    "python": "3.13.1",
+    "remote_session": false,
+    "screen_px": [
+      1920,
+      1080
+    ],
+    "session_id": "20261129T152723Z"
+  },
+  "interactive": {},
+  "interactive_tier": "vulkan",
+  "reasons": {
+    "reasons": {
+      "idle6/dx12/floor-wgpu-dx12": "raw-API floor (clear-only, no UI or text); idle 0.00%, n/a presents, RSS 205.3 MB, pixel diff 94.52% vs GUIMaker.",
+      "idle6/dx12/floor-wgpu22-dx12": "raw-API floor (clear-only, no UI or text); idle 0.00%, n/a presents, RSS 131.7 MB, pixel diff 94.52% vs GUIMaker.",
+      "idle6/dx12/floor-wgpu23-dx12": "raw-API floor (clear-only, no UI or text); idle 0.00%, n/a presents, RSS 134.0 MB, pixel diff 94.52% vs GUIMaker.",
+      "idle6/dx12/guimaker": "not the winner (iced wins); idle CPU 0.00%; 3 presents; RSS 155.6 MB; startup 818 ms; GPU 101.9 MB; pixel diff 0.00% vs GUIMaker; iced wins with idle 0.00% and 1 presents. Above its own API floor `floor-wgpu23-dx12`: +359 ms startup, +0.00 pp CPU, +1 presents, +21.6 MB RSS, -240.0 MB GPU.",
+      "idle6/dx12/iced": "winner (lowest idle CPU, then fewest presents); idle CPU 0.00% (+0.00 pp vs GUIMaker); 1 presents (-2 vs GUIMaker); RSS 203.2 MB (+47.6 MB vs GUIMaker); startup 539 ms (-279 ms); GPU 329.5 MB (+227.6 MB); pixel diff 94.42% vs GUIMaker. Above its own API floor `floor-wgpu22-dx12`: +80 ms startup, +0.00 pp CPU, -1 presents, +71.5 MB RSS, -12.4 MB GPU.",
+      "idle6/dx12/imgui": "measured against GUIMaker; idle CPU 0.00% (+0.00 pp vs GUIMaker); 2 presents (-1 vs GUIMaker); RSS 207.8 MB (+52.2 MB vs GUIMaker); startup 492 ms (-326 ms); GPU 214.1 MB (+112.2 MB); pixel diff 94.34% vs GUIMaker. Above its own API floor `floor-wgpu-dx12`: +20 ms startup, +0.00 pp CPU, +0 presents, +2.5 MB RSS, +0.0 MB GPU.",
+      "idle6/gl/egui": "measured against GUIMaker; idle CPU 0.03% (+0.03 pp vs GUIMaker); 5 presents (+2 vs GUIMaker); RSS 135.3 MB (-14.3 MB vs GUIMaker); startup 3 ms (-548 ms); GPU 58.8 MB (-13.2 MB); pixel diff 94.47% vs GUIMaker. Above its own API floor `floor-glow`: -180 ms startup, +0.03 pp CPU, +3 presents, +22.5 MB RSS, +1.8 MB GPU.",
+      "idle6/gl/floor-glow": "raw-API floor (clear-only, no UI or text); idle 0.00%, n/a presents, RSS 112.8 MB, pixel diff 94.51% vs GUIMaker.",
+      "idle6/gl/floor-wgpu23-gl": "raw-API floor (clear-only, no UI or text); idle 0.00%, n/a presents, RSS 126.7 MB, pixel diff 94.52% vs GUIMaker.",
+      "idle6/gl/guimaker": "not the winner (slint wins); idle CPU 0.00%; 3 presents; RSS 149.6 MB; startup 550 ms; GPU 72.0 MB; pixel diff 0.00% vs GUIMaker; slint wins with idle 0.00% and 1 presents. Above its own API floor `floor-wgpu23-gl`: +286 ms startup, +0.00 pp CPU, +1 presents, +23.0 MB RSS, +6.1 MB GPU.",
+      "idle6/gl/slint": "winner (lowest idle CPU, then fewest presents); idle CPU 0.00% (+0.00 pp vs GUIMaker); 1 presents (-2 vs GUIMaker); RSS 132.6 MB (-17.0 MB vs GUIMaker); startup 289 ms (-261 ms); GPU 62.7 MB (-9.3 MB); pixel diff 94.47% vs GUIMaker. Above its own API floor `floor-glow`: +107 ms startup, +0.00 pp CPU, -1 presents, +19.7 MB RSS, +5.7 MB GPU.",
+      "idle6/vulkan/egui-wgpu": "measured against GUIMaker; idle CPU 0.03% (+0.00 pp vs GUIMaker); 15 presents (+8 vs GUIMaker); RSS 323.9 MB (+104.5 MB vs GUIMaker); startup 478 ms (-121 ms); GPU 80.1 MB (-6.1 MB); pixel diff 94.48% vs GUIMaker. Above its own API floor `floor-wgpu22-vulkan`: -47 ms startup, +0.03 pp CPU, +13 presents, +139.3 MB RSS, -8.3 MB GPU.",
+      "idle6/vulkan/floor-wgpu-vulkan": "raw-API floor (clear-only, no UI or text); idle 0.00%, n/a presents, RSS 186.7 MB, pixel diff 94.52% vs GUIMaker.",
+      "idle6/vulkan/floor-wgpu22-vulkan": "raw-API floor (clear-only, no UI or text); idle 0.00%, n/a presents, RSS 184.6 MB, pixel diff 94.52% vs GUIMaker.",
+      "idle6/vulkan/floor-wgpu23-vulkan": "raw-API floor (clear-only, no UI or text); idle 0.03%, n/a presents, RSS 186.0 MB, pixel diff 94.53% vs GUIMaker.",
+      "idle6/vulkan/guimaker": "not the winner (iced wins); idle CPU 0.03%; 7 presents; RSS 219.4 MB; startup 599 ms; GPU 86.2 MB; pixel diff 0.00% vs GUIMaker; iced wins with idle 0.00% and 1 presents. Above its own API floor `floor-wgpu23-vulkan`: +73 ms startup, +0.00 pp CPU, +5 presents, +33.4 MB RSS, -2.1 MB GPU.",
+      "idle6/vulkan/iced": "winner (lowest idle CPU, then fewest presents); idle CPU 0.00% (-0.03 pp vs GUIMaker); 1 presents (-6 vs GUIMaker); RSS 210.2 MB (-9.2 MB vs GUIMaker); startup 486 ms (-113 ms); GPU 71.7 MB (-14.5 MB); pixel diff 94.42% vs GUIMaker. Above its own API floor `floor-wgpu22-vulkan`: -39 ms startup, +0.00 pp CPU, -1 presents, +25.6 MB RSS, -16.7 MB GPU.",
+      "idle6/vulkan/imgui": "measured against GUIMaker; idle CPU 0.03% (+0.00 pp vs GUIMaker); 2 presents (-5 vs GUIMaker); RSS 188.4 MB (-31.0 MB vs GUIMaker); startup 534 ms (-65 ms); GPU 268.1 MB (+181.9 MB); pixel diff 94.34% vs GUIMaker. Above its own API floor `floor-wgpu-vulkan`: +3 ms startup, +0.03 pp CPU, +0 presents, +1.6 MB RSS, -4.2 MB GPU."
+    },
+    "session_id": "20261129T152723Z",
+    "winners": {
+      "idle6/dx12": "iced",
+      "idle6/gl": "slint",
+      "idle6/vulkan": "iced"
+    }
+  },
+  "rejects": {
+    "count": 25,
+    "file": "rejects.json"
+  },
+  "tiers": {
+    "idle6": {
+      "dx12": {
+        "floor-wgpu-dx12": {
+          "frames_external": null,
+          "gpu_bytes": {
+            "max": 224522240,
+            "median": 224522240,
+            "min": 224522240
+          },
+          "idle_cpu_pct": {
+            "max": 0.0,
+            "median": 0.0,
+            "min": 0.0
+          },
+          "pixel_diff": {
+            "max": 0.9452,
+            "median": 0.9452,
+            "min": 0.9452
+          },
+          "rss_bytes": {
+            "max": 215367680,
+            "median": 215257088,
+            "min": 215130112
+          },
+          "startup_ms": {
+            "max": 482.34,
+            "median": 471.815,
+            "min": 467.115
+          },
+          "tail_cpu_pct": {
+            "max": 0.0,
+            "median": 0.0,
+            "min": 0.0
+          },
+          "wakeups_per_s": null
+        },
+        "floor-wgpu22-dx12": {
+          "frames_external": null,
+          "gpu_bytes": {
+            "max": 371654656,
+            "median": 358477824,
+            "min": 358477824
+          },
+          "idle_cpu_pct": {
+            "max": 0.06,
+            "median": 0.0,
+            "min": 0.0
+          },
+          "pixel_diff": {
+            "max": 0.9452,
+            "median": 0.9452,
+            "min": 0.9452
+          },
+          "rss_bytes": {
+            "max": 138211328,
+            "median": 138084352,
+            "min": 137932800
+          },
+          "startup_ms": {
+            "max": 463.332,
+            "median": 458.713,
+            "min": 447.941
+          },
+          "tail_cpu_pct": {
+            "max": 0.06,
+            "median": 0.0,
+            "min": 0.0
+          },
+          "wakeups_per_s": null
+        },
+        "floor-wgpu23-dx12": {
+          "frames_external": null,
+          "gpu_bytes": {
+            "max": 367255552,
+            "median": 358477824,
+            "min": 358477824
+          },
+          "idle_cpu_pct": {
+            "max": 0.06,
+            "median": 0.0,
+            "min": 0.0
+          },
+          "pixel_diff": {
+            "max": 0.9452,
+            "median": 0.9452,
+            "min": 0.9452
+          },
+          "rss_bytes": {
+            "max": 140521472,
+            "median": 140496896,
+            "min": 140414976
+          },
+          "startup_ms": {
+            "max": 467.483,
+            "median": 458.392,
+            "min": 453.69
+          },
+          "tail_cpu_pct": {
+            "max": 0.06,
+            "median": 0.0,
+            "min": 0.0
+          },
+          "wakeups_per_s": null
+        },
+        "guimaker": {
+          "frames_external": {
+            "max": 7,
+            "median": 7.0,
+            "min": 7
+          },
+          "gpu_bytes": {
+            "max": 106848256,
+            "median": 106848256,
+            "min": 106848256
+          },
+          "idle_cpu_pct": {
+            "max": 0.0,
+            "median": 0.0,
+            "min": 0.0
+          },
+          "pixel_diff": {
+            "max": 0.0,
+            "median": 0.0,
+            "min": 0.0
+          },
+          "rss_bytes": {
+            "max": 163254272,
+            "median": 163135488,
+            "min": 163061760
+          },
+          "startup_ms": {
+            "max": 830.976,
+            "median": 817.839,
+            "min": 786.969
+          },
+          "tail_cpu_pct": {
+            "max": 0.0,
+            "median": 0.0,
+            "min": 0.0
+          },
+          "wakeups_per_s": null
+        },
+        "iced": {
+          "frames_external": null,
+          "gpu_bytes": {
+            "max": 345468928,
+            "median": 345468928,
+            "min": 345468928
+          },
+          "idle_cpu_pct": {
+            "max": 0.03,
+            "median": 0.0,
+            "min": 0.0
+          },
+          "pixel_diff": {
+            "max": 0.9442,
+            "median": 0.9442,
+            "min": 0.9442
+          },
+          "rss_bytes": {
+            "max": 213286912,
+            "median": 213037056,
+            "min": 213000192
+          },
+          "startup_ms": {
+            "max": 552.2,
+            "median": 539.066,
+            "min": 528.031
+          },
+          "tail_cpu_pct": {
+            "max": 0.03,
+            "median": 0.0,
+            "min": 0.0
+          },
+          "wakeups_per_s": null
+        },
+        "imgui": {
+          "frames_external": null,
+          "gpu_bytes": {
+            "max": 224522240,
+            "median": 224522240,
+            "min": 224522240
+          },
+          "idle_cpu_pct": {
+            "max": 0.03,
+            "median": 0.0,
+            "min": 0.0
+          },
+          "pixel_diff": {
+            "max": 0.9436,
+            "median": 0.9434,
+            "min": 0.9434
+          },
+          "rss_bytes": {
+            "max": 218124288,
+            "median": 217858048,
+            "min": 217812992
+          },
+          "startup_ms": {
+            "max": 507.535,
+            "median": 492.125,
+            "min": 486.799
+          },
+          "tail_cpu_pct": {
+            "max": 0.03,
+            "median": 0.0,
+            "min": 0.0
+          },
+          "wakeups_per_s": null
+        }
+      },
+      "gl": {
+        "egui": {
+          "frames_external": null,
+          "gpu_bytes": {
+            "max": 61632512,
+            "median": 61632512,
+            "min": 61632512
+          },
+          "idle_cpu_pct": {
+            "max": 0.06,
+            "median": 0.03,
+            "min": 0.0
+          },
+          "pixel_diff": {
+            "max": 0.9447,
+            "median": 0.9447,
+            "min": 0.9447
+          },
+          "rss_bytes": {
+            "max": 142024704,
+            "median": 141918208,
+            "min": 141688832
+          },
+          "startup_ms": {
+            "max": 2.912,
+            "median": 2.509,
+            "min": 2.464
+          },
+          "tail_cpu_pct": {
+            "max": 0.06,
+            "median": 0.03,
+            "min": 0.0
+          },
+          "wakeups_per_s": null
+        },
+        "floor-glow": {
+          "frames_external": null,
+          "gpu_bytes": {
+            "max": 59727872,
+            "median": 59727872,
+            "min": 59727872
+          },
+          "idle_cpu_pct": {
+            "max": 0.03,
+            "median": 0.0,
+            "min": 0.0
+          },
+          "pixel_diff": {
+            "max": 0.9451,
+            "median": 0.9451,
+            "min": 0.9451
+          },
+          "rss_bytes": {
+            "max": 118439936,
+            "median": 118329344,
+            "min": 118185984
+          },
+          "startup_ms": {
+            "max": 187.172,
+            "median": 182.075,
+            "min": 169.582
+          },
+          "tail_cpu_pct": {
+            "max": 0.03,
+            "median": 0.0,
+            "min": 0.0
+          },
+          "wakeups_per_s": null
+        },
+        "floor-wgpu23-gl": {
+          "frames_external": null,
+          "gpu_bytes": {
+            "max": 69107712,
+            "median": 69107712,
+            "min": 69107712
+          },
+          "idle_cpu_pct": {
+            "max": 0.03,
+            "median": 0.0,
+            "min": 0.0
+          },
+          "pixel_diff": {
+            "max": 0.9452,
+            "median": 0.9452,
+            "min": 0.9452
+          },
+          "rss_bytes": {
+            "max": 133074944,
+            "median": 132816896,
+            "min": 132808704
+          },
+          "startup_ms": {
+            "max": 273.575,
+            "median": 264.394,
+            "min": 255.596
+          },
+          "tail_cpu_pct": {
+            "max": 0.03,
+            "median": 0.0,
+            "min": 0.0
+          },
+          "wakeups_per_s": null
+        },
+        "guimaker": {
+          "frames_external": {
+            "max": 7,
+            "median": 7.0,
+            "min": 7
+          },
+          "gpu_bytes": {
+            "max": 75472896,
+            "median": 75472896,
+            "min": 75464704
+          },
+          "idle_cpu_pct": {
+            "max": 0.03,
+            "median": 0.0,
+            "min": 0.0
+          },
+          "pixel_diff": {
+            "max": 0.0,
+            "median": 0.0,
+            "min": 0.0
+          },
+          "rss_bytes": {
+            "max": 157265920,
+            "median": 156884992,
+            "min": 156672000
+          },
+          "startup_ms": {
+            "max": 559.727,
+            "median": 550.398,
+            "min": 510.988
+          },
+          "tail_cpu_pct": {
+            "max": 0.03,
+            "median": 0.0,
+            "min": 0.0
+          },
+          "wakeups_per_s": null
+        },
+        "slint": {
+          "frames_external": null,
+          "gpu_bytes": {
+            "max": 65712128,
+            "median": 65712128,
+            "min": 65712128
+          },
+          "idle_cpu_pct": {
+            "max": 0.0,
+            "median": 0.0,
+            "min": 0.0
+          },
+          "pixel_diff": {
+            "max": 0.9447,
+            "median": 0.9447,
+            "min": 0.9447
+          },
+          "rss_bytes": {
+            "max": 139210752,
+            "median": 139026432,
+            "min": 138829824
+          },
+          "startup_ms": {
+            "max": 295.009,
+            "median": 289.45,
+            "min": 284.068
+          },
+          "tail_cpu_pct": {
+            "max": 0.0,
+            "median": 0.0,
+            "min": 0.0
+          },
+          "wakeups_per_s": null
+        }
+      },
+      "vulkan": {
+        "egui-wgpu": {
+          "frames_external": {
+            "max": 15,
+            "median": 15,
+            "min": 15
+          },
+          "gpu_bytes": {
+            "max": 90595328,
+            "median": 84041728,
+            "min": 84041728
+          },
+          "idle_cpu_pct": {
+            "max": 0.03,
+            "median": 0.03,
+            "min": 0.0
+          },
+          "pixel_diff": {
+            "max": 0.9448,
+            "median": 0.9448,
+            "min": 0.9448
+          },
+          "rss_bytes": {
+            "max": 339816448,
+            "median": 339628032,
+            "min": 339533824
+          },
+          "startup_ms": {
+            "max": 492.288,
+            "median": 478.05,
+            "min": 467.017
+          },
+          "tail_cpu_pct": {
+            "max": 0.03,
+            "median": 0.03,
+            "min": 0.0
+          },
+          "wakeups_per_s": null
+        },
+        "floor-wgpu-vulkan": {
+          "frames_external": null,
+          "gpu_bytes": {
+            "max": 300900352,
+            "median": 285560832,
+            "min": 281169920
+          },
+          "idle_cpu_pct": {
+            "max": 0.0,
+            "median": 0.0,
+            "min": 0.0
+          },
+          "pixel_diff": {
+            "max": 0.9452,
+            "median": 0.9452,
+            "min": 0.9452
+          },
+          "rss_bytes": {
+            "max": 195883008,
+            "median": 195796992,
+            "min": 195661824
+          },
+          "startup_ms": {
+            "max": 536.419,
+            "median": 530.896,
+            "min": 524.867
+          },
+          "tail_cpu_pct": {
+            "max": 0.0,
+            "median": 0.0,
+            "min": 0.0
+          },
+          "wakeups_per_s": null
+        },
+        "floor-wgpu22-vulkan": {
+          "frames_external": null,
+          "gpu_bytes": {
+            "max": 101494784,
+            "median": 92708864,
+            "min": 88383488
+          },
+          "idle_cpu_pct": {
+            "max": 0.09,
+            "median": 0.0,
+            "min": 0.0
+          },
+          "pixel_diff": {
+            "max": 0.9452,
+            "median": 0.9452,
+            "min": 0.9452
+          },
+          "rss_bytes": {
+            "max": 193896448,
+            "median": 193572864,
+            "min": 193433600
+          },
+          "startup_ms": {
+            "max": 531.683,
+            "median": 525.13,
+            "min": 523.637
+          },
+          "tail_cpu_pct": {
+            "max": 0.09,
+            "median": 0.0,
+            "min": 0.0
+          },
+          "wakeups_per_s": null
+        },
+        "floor-wgpu23-vulkan": {
+          "frames_external": null,
+          "gpu_bytes": {
+            "max": 101429248,
+            "median": 92643328,
+            "min": 88252416
+          },
+          "idle_cpu_pct": {
+            "max": 0.05,
+            "median": 0.03,
+            "min": 0.0
+          },
+          "pixel_diff": {
+            "max": 0.9453,
+            "median": 0.9453,
+            "min": 0.9453
+          },
+          "rss_bytes": {
+            "max": 195125248,
+            "median": 194990080,
+            "min": 194801664
+          },
+          "startup_ms": {
+            "max": 539.281,
+            "median": 526.509,
+            "min": 523.059
+          },
+          "tail_cpu_pct": {
+            "max": 0.05,
+            "median": 0.03,
+            "min": 0.0
+          },
+          "wakeups_per_s": null
+        },
+        "guimaker": {
+          "frames_external": {
+            "max": 7,
+            "median": 7,
+            "min": 7
+          },
+          "gpu_bytes": {
+            "max": 90431488,
+            "median": 90431488,
+            "min": 83877888
+          },
+          "idle_cpu_pct": {
+            "max": 0.091,
+            "median": 0.03,
+            "min": 0.0
+          },
+          "pixel_diff": {
+            "max": 0.0,
+            "median": 0.0,
+            "min": 0.0
+          },
+          "rss_bytes": {
+            "max": 230182912,
+            "median": 230039552,
+            "min": 229634048
+          },
+          "startup_ms": {
+            "max": 728.816,
+            "median": 599.173,
+            "min": 581.549
+          },
+          "tail_cpu_pct": {
+            "max": 0.091,
+            "median": 0.03,
+            "min": 0.0
+          },
+          "wakeups_per_s": null
+        },
+        "iced": {
+          "frames_external": null,
+          "gpu_bytes": {
+            "max": 88322048,
+            "median": 75214848,
+            "min": 75214848
+          },
+          "idle_cpu_pct": {
+            "max": 0.03,
+            "median": 0.0,
+            "min": 0.0
+          },
+          "pixel_diff": {
+            "max": 0.9442,
+            "median": 0.9442,
+            "min": 0.9442
+          },
+          "rss_bytes": {
+            "max": 220823552,
+            "median": 220413952,
+            "min": 219860992
+          },
+          "startup_ms": {
+            "max": 500.807,
+            "median": 486.271,
+            "min": 481.155
+          },
+          "tail_cpu_pct": {
+            "max": 0.03,
+            "median": 0.0,
+            "min": 0.0
+          },
+          "wakeups_per_s": null
+        },
+        "imgui": {
+          "frames_external": null,
+          "gpu_bytes": {
+            "max": 292114432,
+            "median": 281169920,
+            "min": 274616320
+          },
+          "idle_cpu_pct": {
+            "max": 0.056,
+            "median": 0.03,
+            "min": 0.0
+          },
+          "pixel_diff": {
+            "max": 0.9436,
+            "median": 0.9434,
+            "min": 0.9434
+          },
+          "rss_bytes": {
+            "max": 197718016,
+            "median": 197513216,
+            "min": 197476352
+          },
+          "startup_ms": {
+            "max": 535.714,
+            "median": 534.058,
+            "min": 530.715
+          },
+          "tail_cpu_pct": {
+            "max": 0.056,
+            "median": 0.03,
+            "min": 0.0
+          },
+          "wakeups_per_s": null
+        }
+      }
+    }
+  }
+}

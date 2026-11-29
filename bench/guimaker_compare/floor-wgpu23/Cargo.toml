@@ -1,0 +1,25 @@
+[package]
+name = "floor-wgpu23"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Raw wgpu 23 floor (Vulkan/DX12/GL): three binaries that only clear the window
+# and idle. wgpu 23 is exactly the version the engine/GUIMaker app uses, so
+# GUIMaker's overhead is measured against the same API build.
+[[bin]]
+name = "floor-wgpu23-vulkan"
+path = "src/vulkan.rs"
+
+[[bin]]
+name = "floor-wgpu23-dx12"
+path = "src/dx12.rs"
+
+[[bin]]
+name = "floor-wgpu23-gl"
+path = "src/gl.rs"
+
+[dependencies]
+wgpu = "23"
+winit = "0.30"
+pollster = "0.4"
