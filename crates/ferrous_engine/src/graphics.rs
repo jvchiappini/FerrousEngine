@@ -408,6 +408,7 @@ impl DeviceInit {
         ));
         // Prompt 18 P0: the runner owns the frame trace; the headless export
         // path never enables GPU timestamps.
+        startup::mark("engine: renderer core built");
         renderer.enable_gpu_timings();
         startup::mark("engine: renderer built");
         (self, renderer)

@@ -738,7 +738,40 @@ struct Font2dEntry {
     /// Inputs the atlas was baked from; equal keys share one entry.
     key: ferrous_font::FontKey,
     font: std::sync::Arc<ferrous_font::Font>,
-    bind_group: std::sync::Arc<wgpu::BindGroup>,
+    /// The Pure2D text bind group, created on the first Pure2D text draw.
+    ///
+    /// Building it needs the Pure2D `Renderer2d`'s text layout, and building
+    /// that renderer allocates its instance, camera and mesh buffers. A
+    /// `Flat2D` app draws text through the GUI renderer and never needs it, so
+    /// registering its UI font must not materialize the 2-D renderer (prompt
+    /// 15 Phase 9D Part B).
+    bind_group: std::sync::OnceLock<std::sync::Arc<wgpu::BindGroup>>,
+}
+
+impl Font2dEntry {
+    /// The Pure2D text bind group for this atlas, created on first use.
+    fn bind_group(
+        &self,
+        device: &wgpu::Device,
+        layout: &wgpu::BindGroupLayout,
+    ) -> &std::sync::Arc<wgpu::BindGroup> {
+        self.bind_group.get_or_init(|| {
+            std::sync::Arc::new(device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("2D Font Bind Group"),
+                layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&self.font.atlas.view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::Sampler(&self.font.atlas.sampler),
+                    },
+                ],
+            }))
+        })
+    }
 }
 
 /// World-space axis-aligned bounding box `(min, max)` of a [`ShapeInstance`]'s
@@ -1742,7 +1775,11 @@ impl Renderer {
         };
         #[cfg(feature = "gui")]
         let ui_renderer = time_pipeline("gui", || {
-            ferrous_gui::GuiRenderer::new(
+            // The 2-D modes never use UI depth (`set_mode` turns it off), so
+            // build the pipelines without it: one compile instead of a compile
+            // and a rebuild, and no full-size depth target to allocate and
+            // free.
+            ferrous_gui::GuiRenderer::new_with_depth(
                 device.clone(),
                 ui_format,
                 1024, // initial max instances
@@ -1750,6 +1787,7 @@ impl Renderer {
                 height,
                 ui_samples,
                 context.pipeline_cache.clone(),
+                mode == RendererMode::Full3D,
             )
         });
 
@@ -1958,6 +1996,7 @@ impl Renderer {
         // A Flat2D build has no 3-D group to build; `Full3D` degrades to the
         // GUI-only path instead of leaving the renderer in a mode it cannot
         // draw.
+        ferrous_core::startup::mark("renderer: state built");
         #[cfg(all(not(feature = "render-3d"), feature = "flat2d"))]
         if mode == RendererMode::Full3D {
             log::warn!(
@@ -1975,6 +2014,7 @@ impl Renderer {
                 .ui_pass
                 .set_overdraw(renderer.render_2d_config.overdraw_enabled);
         }
+        ferrous_core::startup::mark("renderer: mode set");
         renderer
     }
 
@@ -4412,7 +4452,10 @@ impl Renderer {
                                             &mut rpass,
                                             &mut state,
                                             cam_bg,
-                                            &entry.bind_group,
+                                            entry.bind_group(
+                                                &self.context.device,
+                                                self.renderer_2d_pure.text_texture_layout(),
+                                            ),
                                             start,
                                             count,
                                             blend,
@@ -4500,7 +4543,10 @@ impl Renderer {
                                         self.renderer_2d_pure.render_text_range_blend_cached(
                                             &mut rpass,
                                             &mut draw_state,
-                                            &entry.bind_group,
+                                            entry.bind_group(
+                                                &self.context.device,
+                                                self.renderer_2d_pure.text_texture_layout(),
+                                            ),
                                             start,
                                             count,
                                             blend,
@@ -6194,26 +6240,10 @@ impl Renderer {
             font.atlas.gpu_bytes(),
             ferrous_core::memory::Subsystem::Fonts,
         );
-        let bind_group = std::sync::Arc::new(self.context.device.create_bind_group(
-            &wgpu::BindGroupDescriptor {
-                label: Some("2D Font Bind Group"),
-                layout: self.renderer_2d_pure.text_texture_layout(),
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(&font.atlas.view),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::Sampler(&font.atlas.sampler),
-                    },
-                ],
-            },
-        ));
         let handle = self.fonts_2d.insert(Font2dEntry {
             key,
             font,
-            bind_group,
+            bind_group: std::sync::OnceLock::new(),
         });
         Ok(FontId2d::from(handle))
     }
@@ -7702,7 +7732,12 @@ impl Renderer {
                         self.renderer_2d_pure.render_text_range_blend_on(
                             pipes.2,
                             rpass,
-                            entry.bind_group.as_ref(),
+                            entry
+                                .bind_group(
+                                    &self.context.device,
+                                    self.renderer_2d_pure.text_texture_layout(),
+                                )
+                                .as_ref(),
                             start,
                             count,
                             blend,

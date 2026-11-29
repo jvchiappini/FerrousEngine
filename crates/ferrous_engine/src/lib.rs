@@ -100,6 +100,9 @@ pub use ferrous_renderer::{
 pub use crate::asset_bridge::{spawn_gltf, spawn_gltf_async, GltfSpawnTask};
 
 // --- Startup trace (generic marks so an application can add its own) ---
+/// The process-wide GPU/CPU memory inventory (`memory::report_json`), so an
+/// app that exits on its own can print the same report the runner prints.
+pub use ferrous_core::memory;
 pub use ferrous_core::startup;
 
 // Gizmo types

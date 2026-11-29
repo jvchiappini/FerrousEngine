@@ -199,16 +199,18 @@ pub struct GuiRenderer {
     /// The WGSL modules behind every pipeline in this renderer.  A popup clones
     /// them instead of re-parsing the same source (Phase 8E).
     pub shaders: GuiShaders,
-    pub opaque_pipeline: Arc<wgpu::RenderPipeline>,
+    /// The opaque quad variant. No draw path selects it today, so it is
+    /// compiled only if something reads it (45 ms of FXC on DX12).
+    pub opaque_pipeline: Arc<LazyPipeline>,
     pub transparent_pipeline: Arc<wgpu::RenderPipeline>,
     pub text_pipeline: Arc<wgpu::RenderPipeline>,
     pub svg_pipeline: Arc<wgpu::RenderPipeline>,
-    pub id_pipeline: Arc<wgpu::RenderPipeline>,
+    pub id_pipeline: Arc<LazyPipeline>,
     /// Diagnostic pipelines that add a fixed heat colour per fragment instead
     /// of the normal shading (prompt 18 P5).  Never selected unless
     /// [`Self::set_overdraw`] enables the view.
-    pub overdraw_quad_pipeline: Arc<wgpu::RenderPipeline>,
-    pub overdraw_text_pipeline: Arc<wgpu::RenderPipeline>,
+    pub overdraw_quad_pipeline: Arc<LazyPipeline>,
+    pub overdraw_text_pipeline: Arc<LazyPipeline>,
     /// Runtime toggle for the overdraw debug view.
     overdraw_enabled: bool,
 
@@ -327,8 +329,8 @@ pub struct GuiRenderer {
     backdrop: BackdropState,
     backdrop_size: [u32; 2],
     backdrop_format: wgpu::TextureFormat,
-    blur_pipeline: Arc<wgpu::RenderPipeline>,
-    downsample_pipeline: Arc<wgpu::RenderPipeline>,
+    blur_pipeline: Arc<LazyPipeline>,
+    downsample_pipeline: Arc<LazyPipeline>,
     /// Level 1..=BACKDROP_MAX_LEVEL of the 2x prefilter chain. Views keep their
     /// textures alive; the texture handles are not stored.
     downsample_views: Vec<wgpu::TextureView>,
@@ -361,112 +363,155 @@ struct BackdropState {
 /// main renderer's set and bind the exact same GPU pipelines (Phase 8E).
 #[derive(Clone)]
 struct Pipelines {
-    opaque: Arc<wgpu::RenderPipeline>,
+    opaque: Arc<LazyPipeline>,
     transparent: Arc<wgpu::RenderPipeline>,
     text: Arc<wgpu::RenderPipeline>,
     svg: Arc<wgpu::RenderPipeline>,
-    id: Arc<wgpu::RenderPipeline>,
-    overdraw_quad: Arc<wgpu::RenderPipeline>,
-    overdraw_text: Arc<wgpu::RenderPipeline>,
-    blur: Arc<wgpu::RenderPipeline>,
-    downsample: Arc<wgpu::RenderPipeline>,
+    id: Arc<LazyPipeline>,
+    overdraw_quad: Arc<LazyPipeline>,
+    overdraw_text: Arc<LazyPipeline>,
+    blur: Arc<LazyPipeline>,
+    downsample: Arc<LazyPipeline>,
 }
 
 impl Pipelines {
     /// Builds every pipeline from already-created layouts and shader modules.
     fn build(
-        device: &wgpu::Device,
-        layouts: &Layouts,
+        device: &Arc<wgpu::Device>,
+        layouts: &Arc<Layouts>,
         shaders: &GuiShaders,
         format: wgpu::TextureFormat,
         sample_count: u32,
         ui_depth: bool,
-        pipeline_cache: Option<&wgpu::PipelineCache>,
+        pipeline_cache: Option<&Arc<wgpu::PipelineCache>>,
     ) -> Self {
-        let cache = pipeline_cache;
+        let cache = pipeline_cache.map(|cache| &**cache);
+        let lazy_cache = pipeline_cache.cloned();
         let depth_format = if ui_depth {
             Some(wgpu::TextureFormat::Depth32Float)
         } else {
             None
         };
         Self {
-            opaque: Arc::new(create_quad_pipeline_with_shader(
-                device,
-                format,
-                &layouts.quad_pipeline_layout,
-                sample_count,
-                true,
-                depth_format,
-                cache,
-                &shaders.quad,
-            )),
-            transparent: Arc::new(create_quad_pipeline_with_shader(
-                device,
-                format,
-                &layouts.quad_pipeline_layout,
-                sample_count,
-                false,
-                depth_format,
-                cache,
-                &shaders.quad,
-            )),
-            text: Arc::new(create_text_pipeline_with_shader(
-                device,
-                format,
-                &layouts.text_pipeline_layout,
-                sample_count,
-                false,
-                depth_format,
-                cache,
-                &shaders.text,
-            )),
-            svg: Arc::new(create_svg_pipeline_with_shader(
-                device,
-                format,
-                &layouts.quad_pipeline_layout,
-                sample_count,
-                depth_format,
-                cache,
-                &shaders.svg,
-            )),
-            id: Arc::new(create_id_pipeline_with_shader(
-                device,
-                &layouts.quad_pipeline_layout,
-                cache,
-                &shaders.id,
-            )),
-            overdraw_quad: Arc::new(create_overdraw_pipeline_with_shader(
-                device,
-                format,
-                &layouts.quad_pipeline_layout,
-                sample_count,
-                depth_format,
-                cache,
-                &shaders.overdraw,
-            )),
-            overdraw_text: Arc::new(create_overdraw_text_pipeline_with_shader(
-                device,
-                format,
-                &layouts.text_pipeline_layout,
-                sample_count,
-                depth_format,
-                cache,
-                &shaders.overdraw,
-            )),
-            blur: Arc::new(create_blur_pipeline_with_shader(
-                device,
-                format,
-                &layouts.blur_pipeline_layout,
-                cache,
-                &shaders.blur,
-            )),
-            downsample: Arc::new(create_downsample_pipeline_with_shader(
-                device,
-                format,
-                &layouts.blur_pipeline_layout,
-                cache,
-                &shaders.blur,
-            )),
+            opaque: Arc::new(LazyPipeline::new("opaque", {
+                let (device, layouts) = (device.clone(), layouts.clone());
+                let (shader, cache) = (shaders.quad.clone(), lazy_cache.clone());
+                move || {
+                    create_quad_pipeline_with_shader(
+                        &device,
+                        format,
+                        &layouts.quad_pipeline_layout,
+                        sample_count,
+                        true,
+                        depth_format,
+                        cache.as_deref(),
+                        &shader,
+                    )
+                }
+            })),
+            transparent: Arc::new(timed("transparent", || {
+                create_quad_pipeline_with_shader(
+                    device,
+                    format,
+                    &layouts.quad_pipeline_layout,
+                    sample_count,
+                    false,
+                    depth_format,
+                    cache,
+                    &shaders.quad,
+                )
+            })),
+            text: Arc::new(timed("text", || {
+                create_text_pipeline_with_shader(
+                    device,
+                    format,
+                    &layouts.text_pipeline_layout,
+                    sample_count,
+                    false,
+                    depth_format,
+                    cache,
+                    &shaders.text,
+                )
+            })),
+            svg: Arc::new(timed("svg", || {
+                create_svg_pipeline_with_shader(
+                    device,
+                    format,
+                    &layouts.quad_pipeline_layout,
+                    sample_count,
+                    depth_format,
+                    cache,
+                    &shaders.svg,
+                )
+            })),
+            id: Arc::new(LazyPipeline::new("id", {
+                let (device, layouts) = (device.clone(), layouts.clone());
+                let (shader, cache) = (shaders.id.clone(), lazy_cache.clone());
+                move || {
+                    create_id_pipeline_with_shader(
+                        &device,
+                        &layouts.quad_pipeline_layout,
+                        cache.as_deref(),
+                        &shader,
+                    )
+                }
+            })),
+            overdraw_quad: Arc::new(LazyPipeline::new("overdraw_quad", {
+                let (device, layouts) = (device.clone(), layouts.clone());
+                let (shader, cache) = (shaders.overdraw.clone(), lazy_cache.clone());
+                move || {
+                    create_overdraw_pipeline_with_shader(
+                        &device,
+                        format,
+                        &layouts.quad_pipeline_layout,
+                        sample_count,
+                        depth_format,
+                        cache.as_deref(),
+                        &shader,
+                    )
+                }
+            })),
+            overdraw_text: Arc::new(LazyPipeline::new("overdraw_text", {
+                let (device, layouts) = (device.clone(), layouts.clone());
+                let (shader, cache) = (shaders.overdraw.clone(), lazy_cache.clone());
+                move || {
+                    create_overdraw_text_pipeline_with_shader(
+                        &device,
+                        format,
+                        &layouts.text_pipeline_layout,
+                        sample_count,
+                        depth_format,
+                        cache.as_deref(),
+                        &shader,
+                    )
+                }
+            })),
+            blur: Arc::new(LazyPipeline::new("blur", {
+                let (device, layouts) = (device.clone(), layouts.clone());
+                let (shader, cache) = (shaders.blur.clone(), lazy_cache.clone());
+                move || {
+                    create_blur_pipeline_with_shader(
+                        &device,
+                        format,
+                        &layouts.blur_pipeline_layout,
+                        cache.as_deref(),
+                        &shader,
+                    )
+                }
+            })),
+            downsample: Arc::new(LazyPipeline::new("downsample", {
+                let (device, layouts) = (device.clone(), layouts.clone());
+                let (shader, cache) = (shaders.blur.clone(), lazy_cache);
+                move || {
+                    create_downsample_pipeline_with_shader(
+                        &device,
+                        format,
+                        &layouts.blur_pipeline_layout,
+                        cache.as_deref(),
+                        &shader,
+                    )
+                }
+            })),
         }
     }
 }
@@ -490,6 +535,74 @@ struct SharedGui {
     dummy_sampler: Arc<wgpu::Sampler>,
     backdrop_sampler: Arc<wgpu::Sampler>,
 }
+
+/// Builds one GUI pipeline and records a startup-trace mark with its compile
+/// time, so a slow shader (FXC on DX12) shows up per pipeline.
+fn timed<T>(name: &str, build: impl FnOnce() -> T) -> T {
+    if !ferrous_core::startup::enabled() {
+        return build();
+    }
+    let start = std::time::Instant::now();
+    let value = build();
+    ferrous_core::startup::mark(&format!(
+        "pipeline: gui/{name} ({:.1} ms)",
+        start.elapsed().as_secs_f64() * 1000.0
+    ));
+    value
+}
+
+/// A GUI pipeline compiled on its first use.
+///
+/// The opaque quad, picking (`id`), overdraw, backdrop blur and downsample
+/// pipelines are not drawn by a normal first frame; building them eagerly cost
+/// 86 ms of DX12 startup (FXC compiles each one). The handle derefs to the pipeline, so call
+/// sites read it like a `RenderPipeline`; the first read compiles it once.
+pub struct LazyPipeline {
+    cell: std::sync::OnceLock<wgpu::RenderPipeline>,
+    build: Box<dyn Fn() -> wgpu::RenderPipeline + Send + Sync>,
+}
+
+impl LazyPipeline {
+    fn new(
+        name: &'static str,
+        build: impl Fn() -> wgpu::RenderPipeline + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            cell: std::sync::OnceLock::new(),
+            build: Box::new(move || timed(name, &build)),
+        }
+    }
+
+    /// Whether the pipeline has been compiled yet.
+    #[must_use]
+    pub fn is_built(&self) -> bool {
+        self.cell.get().is_some()
+    }
+
+    /// The pipeline, compiled now if this is its first use.
+    pub fn get(&self) -> &wgpu::RenderPipeline {
+        self.cell.get_or_init(|| (self.build)())
+    }
+}
+
+impl std::ops::Deref for LazyPipeline {
+    type Target = wgpu::RenderPipeline;
+
+    fn deref(&self) -> &wgpu::RenderPipeline {
+        self.get()
+    }
+}
+
+impl std::fmt::Debug for LazyPipeline {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LazyPipeline")
+            .field("built", &self.is_built())
+            .finish_non_exhaustive()
+    }
+}
+
+/// Initial SVG vertex and index capacity; `prepare` grows both on demand.
+const SVG_INITIAL_CAPACITY: u32 = 1024;
 
 static NEXT_PIPELINE_SET: AtomicU32 = AtomicU32::new(1);
 
@@ -518,6 +631,41 @@ impl GuiRenderer {
             sample_count,
             pipeline_cache,
             true,
+            true,
+            None,
+        )
+    }
+
+    /// [`Self::new`] with the depth attachment decided up front.
+    ///
+    /// The pipelines declare the depth attachment, so turning it off later
+    /// ([`Self::set_ui_depth`]) recompiles every GUI pipeline and allocates and
+    /// frees a full-size depth target. A renderer whose mode never uses UI
+    /// depth (the 2-D modes) passes `ui_depth = false` here and compiles once:
+    /// on DX12 the second compile was 127 ms of startup (prompt 15 Phase 9D
+    /// Part B).
+    #[allow(clippy::too_many_arguments)] // mirrors `new` plus the depth flag
+    pub fn new_with_depth(
+        device: Arc<wgpu::Device>,
+        format: wgpu::TextureFormat,
+        max_instances: u32,
+        width: u32,
+        height: u32,
+        sample_count: u32,
+        pipeline_cache: Option<Arc<wgpu::PipelineCache>>,
+        ui_depth: bool,
+    ) -> Self {
+        #[cfg(feature = "text")]
+        install_memory_inventory();
+        Self::construct(
+            device,
+            format,
+            max_instances,
+            width,
+            height,
+            sample_count,
+            pipeline_cache,
+            ui_depth,
             true,
             None,
         )
@@ -605,13 +753,20 @@ impl GuiRenderer {
                 format,
                 sample_count,
                 ui_depth,
-                self.pipeline_cache.as_deref(),
+                self.pipeline_cache.as_ref(),
             ),
             dummy_sampler: self.dummy_sampler.clone(),
             backdrop_sampler: self.backdrop_sampler.clone(),
         };
         variants.push(variant.clone());
         variant
+    }
+
+    /// Whether the pipelines declare (and the renderer owns) a depth
+    /// attachment. The 2-D modes build without one.
+    #[must_use]
+    pub fn ui_depth_enabled(&self) -> bool {
+        self.ui_depth
     }
 
     /// The identity of the pipeline set this renderer binds.
@@ -719,7 +874,7 @@ impl GuiRenderer {
                     format,
                     sample_count,
                     ui_depth,
-                    pipeline_cache.as_deref(),
+                    pipeline_cache.as_ref(),
                 ),
                 next_pipeline_set_id(),
             )
@@ -853,16 +1008,21 @@ impl GuiRenderer {
             mapped_at_creation: false,
         });
 
+        // SVG buffers start small and grow by powers of two in `prepare` (the
+        // first SVG draw sizes them). Reserving 65 536 vertices and indices up
+        // front cost 2 MB of GPU memory in every app, including one that never
+        // draws an SVG (prompt 15 Phase 9D Part B).
         let svg_vertex_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("GUI SVG Vertex Buffer"),
-            size: 65536 * std::mem::size_of::<ferrous_svg::SvgVertex>() as u64,
+            size: u64::from(SVG_INITIAL_CAPACITY)
+                * std::mem::size_of::<ferrous_svg::SvgVertex>() as u64,
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
 
         let svg_index_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("GUI SVG Index Buffer"),
-            size: 65536 * 4,
+            size: u64::from(SVG_INITIAL_CAPACITY) * 4,
             usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -988,8 +1148,8 @@ impl GuiRenderer {
             max_instances,
             text_max_instances: max_instances,
             icon_max_instances: max_instances,
-            svg_max_vertices: 65536,
-            svg_max_indices: 65536,
+            svg_max_vertices: SVG_INITIAL_CAPACITY,
+            svg_max_indices: SVG_INITIAL_CAPACITY,
             svg_scratch_vertices: Vec::new(),
             svg_scratch_indices: Vec::new(),
             resolution,
@@ -1435,7 +1595,7 @@ impl GuiRenderer {
             format,
             sample_count,
             self.ui_depth,
-            self.pipeline_cache.as_deref(),
+            self.pipeline_cache.as_ref(),
         );
         self.pipeline_set_id = next_pipeline_set_id();
         self.opaque_pipeline = pipelines.opaque;
@@ -2356,7 +2516,7 @@ impl GuiRenderer {
             // TODO: En Fase 5 implementaremos el split Opaque/Transparent por segmento
             if !segment.quad_range.is_empty() {
                 let quad_pipeline = if self.overdraw_enabled {
-                    &self.overdraw_quad_pipeline
+                    self.overdraw_quad_pipeline.get()
                 } else {
                     &self.transparent_pipeline
                 };
@@ -2382,7 +2542,7 @@ impl GuiRenderer {
                     // (with icons) the text pipeline; only the instance buffer
                     // and the atlas bind group differ.
                     let text_pipeline = if self.overdraw_enabled {
-                        &self.overdraw_text_pipeline
+                        self.overdraw_text_pipeline.get()
                     } else {
                         &self.text_pipeline
                     };
@@ -2406,7 +2566,7 @@ impl GuiRenderer {
             if !segment.icon_range.is_empty() {
                 if let Some(icon_bg) = &self.icon_bind_group {
                     let icon_pipeline = if self.overdraw_enabled {
-                        &self.overdraw_text_pipeline
+                        self.overdraw_text_pipeline.get()
                     } else {
                         &self.text_pipeline
                     };

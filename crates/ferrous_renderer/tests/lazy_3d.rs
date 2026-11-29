@@ -162,3 +162,59 @@ fn a_full_3d_first_frame_fits_in_a_one_megabyte_stack() {
         .join()
         .expect("the Full3D first frame must fit in a 1 MiB stack");
 }
+
+const ROBOTO: &[u8] = include_bytes!("../../../assets/fonts/Roboto-Regular.ttf");
+
+/// Prompt 15 Phase 9D Part B: a Flat2D renderer compiles the GUI pipelines
+/// once, without a depth attachment, and leaves the pipelines a normal frame
+/// never draws (opaque quads, picking, overdraw, backdrop blur) for their first
+/// use. On DX12 the rebuild and the eager set were 127 ms and 86 ms of startup.
+#[test]
+fn flat_2d_builds_the_gui_once_without_depth_and_defers_unused_pipelines() {
+    let _guard = GPU_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let Some(mut renderer) = flat_2d_renderer() else {
+        return;
+    };
+    {
+        let gui = renderer.ui_pass.gui_renderer();
+        assert!(
+            !gui.ui_depth_enabled(),
+            "the 2-D modes build the GUI without depth instead of rebuilding it"
+        );
+        assert!(!gui.opaque_pipeline.is_built());
+        assert!(!gui.id_pipeline.is_built());
+        assert!(!gui.overdraw_quad_pipeline.is_built());
+        assert!(!gui.overdraw_text_pipeline.is_built());
+    }
+    render_one_frame(&mut renderer);
+    let gui = renderer.ui_pass.gui_renderer();
+    assert!(
+        !gui.id_pipeline.is_built() && !gui.overdraw_quad_pipeline.is_built(),
+        "a normal frame draws neither the picking nor the overdraw pipeline"
+    );
+    // The first use compiles it.
+    let _ = gui.id_pipeline.get();
+    assert!(gui.id_pipeline.is_built());
+}
+
+/// Registering the UI font must not build the Pure2D `Renderer2d` (its
+/// instance, camera and mesh buffers): a Flat2D app draws text through the GUI
+/// renderer, so the 2-D text bind group waits for the first 2-D text draw.
+#[test]
+fn flat_2d_font_registration_does_not_build_the_2d_renderer() {
+    let _guard = GPU_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let Some(mut renderer) = flat_2d_renderer() else {
+        return;
+    };
+    renderer
+        .register_font_2d(ROBOTO, "abc".chars())
+        .expect("the bench font bakes");
+    assert!(
+        !renderer.renderer_2d_pure_ready(),
+        "a font registration must not materialize the Pure2D renderer"
+    );
+}

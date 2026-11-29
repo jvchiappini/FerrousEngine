@@ -63,7 +63,11 @@ impl<A: FerrousApp + 'static> Runner<A> {
                 scale,
                 move |app, ctx| {
                     let update_stage = frame_trace::stage(Stage::AppUpdate);
+                    // First-frame breakdown in the startup trace; after the
+                    // first present a span is one relaxed load.
+                    let startup_update = startup::span("frame: app update");
                     app.update(ctx);
+                    drop(startup_update);
                     drop(update_stage);
                     for event in drops {
                         app.on_file_drop(event, ctx);
@@ -127,6 +131,7 @@ impl<A: FerrousApp + 'static> Runner<A> {
             scale,
             move |app, ctx| {
                 let _collect = frame_trace::stage(Stage::CommandCollection);
+                let _startup_collect = startup::span("frame: command collection");
                 if viewport.width > 0 && mode == AppMode::Game3D {
                     app.draw_3d(ctx);
                 }
@@ -392,6 +397,7 @@ impl<A: FerrousApp + 'static> Runner<A> {
         let mut redraw_at = update.redraw_at;
         {
             let _layout = frame_trace::stage(Stage::UiLayout);
+            let _startup_layout = startup::span("frame: ui layout");
             self.ui.update(
                 time.delta,
                 self.window_size.0 as f32,
@@ -463,6 +469,7 @@ impl<A: FerrousApp + 'static> Runner<A> {
             };
 
             let _batch = frame_trace::stage(Stage::BatchBuild);
+            let _startup_batch = startup::span("frame: batch build");
             self.ui
                 .render_into(&mut gui_batch, viewport_rect, self.font.as_deref());
             drop(_batch);
@@ -488,6 +495,7 @@ impl<A: FerrousApp + 'static> Runner<A> {
             // ── 3. RENDER FINAL ─────────────────────────────────────────────
             let frame = {
                 let _wait = frame_trace::stage(Stage::PresentWait);
+                let _startup_acquire = startup::span("frame: acquire");
                 match gfx.surface.get_current_texture() {
                     Ok(f) => f,
                     Err(wgpu::SurfaceError::Outdated | wgpu::SurfaceError::Lost) => {
@@ -587,14 +595,18 @@ impl<A: FerrousApp + 'static> Runner<A> {
                 buffer
             });
             let _submit = frame_trace::stage(Stage::Submit);
+            let startup_submit = startup::span("frame: submit");
             frame_trace::record_submit();
             gfx.renderer.context.queue.submit(Some(encoder.finish()));
+            drop(startup_submit);
             drop(_submit);
             // Prompt 18 P0: start the non-blocking GPU timestamp readback.
             gfx.renderer.after_submit();
 
             let _present = frame_trace::stage(Stage::PresentWait);
+            let startup_present = startup::span("frame: present");
             frame.present();
+            drop(startup_present);
             frame_trace::record_present();
             drop(_present);
             // Prompt 17 S3b: the first frame is on the swapchain. Show the
