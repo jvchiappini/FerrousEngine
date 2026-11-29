@@ -287,7 +287,9 @@ def pick_best(candidates: dict[str, dict]) -> str | None:
 FLOOR_CHECK_TOLERANCE = 0.10
 FLOOR_CHECK_RULE = (
     "No app may start below its own raw-API floor (same tier, same wgpu/glow "
-    "version). A cell whose median startup is more than 10 % below the fastest "
+    "version), compared on the apps' own clocks, which all start at the top of "
+    "`main` and stop when the first present returns. A cell whose median "
+    "startup is more than 10 % below the fastest "
     "run of its floor means the app's clock starts too late; it is not a win. "
     "Such a cell is rejected: it is listed here and never enters a table or a "
     "winner. The 10 % is measured, not chosen: the same GUIMaker binary's "
@@ -311,37 +313,20 @@ def floor_check(
         floor_entries = groups.get((scenario, tier, floor)) or groups.get(
             ("idle6", tier, floor)
         )
-        app = triple(entries, "startup_ms")
-        base = triple(floor_entries or [], "startup_ms")
+        # Like with like: every app and floor stops its own clock when its
+        # first present returns (PROTOCOL 1.7), while PresentMon sees only
+        # some first presents. The check therefore compares the self clocks.
+        app = triple(entries, "startup_ms_self") or triple(entries, "startup_ms")
+        base = triple(floor_entries or [], "startup_ms_self") or triple(
+            floor_entries or [], "startup_ms"
+        )
         if not app or not base:
             continue
         if app[0] < base[1] * (1.0 - FLOOR_CHECK_TOLERANCE):
-            external = any(
-                entry.get("startup_source") not in (None, "self") for entry in entries
-            )
-            floor_sessions = sorted(
-                {entry.get("session_id") for entry in floor_entries or [] if entry.get("session_id")}
-            )
-            app_sessions = sorted(
-                {entry.get("session_id") for entry in entries if entry.get("session_id")}
-            )
-            if external:
-                cause = (
-                    "the app's startup is external (PresentMon) while the floor's "
-                    "is its own clock"
-                    + (
-                        f", measured in another session ({', '.join(floor_sessions)})"
-                        if floor_sessions != app_sessions
-                        else ""
-                    )
-                    + "; re-measure the floor in the app's session before comparing"
-                )
-            else:
-                cause = "the app's startup clock starts too late"
             violations[key] = (
-                f"median startup {app[0]:.0f} ms is more than 10 % below the "
-                f"fastest run of its floor `{floor}` ({base[1]:.0f} ms on {tier}): "
-                + cause
+                f"median self-clock startup {app[0]:.0f} ms is more than 10 % below "
+                f"the fastest run of its floor `{floor}` ({base[1]:.0f} ms on {tier}): "
+                "the app's startup clock stops too early or starts too late"
             )
     return violations
 

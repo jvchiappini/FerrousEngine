@@ -234,8 +234,9 @@
   },
   "memory": null,
   "features": {},
-  "reason": "measured against GUIMaker; idle CPU 1.08% (+0.99 pp vs GUIMaker); 800 presents (+785 vs GUIMaker); RSS 326.5 MB (+104.3 MB vs GUIMaker); startup 482 ms (-7 ms); GPU 86.4 MB (-9.6 MB); pixel diff 14.48% vs GUIMaker.",
+  "reason": "measured against GUIMaker; idle CPU 1.08% (+1.01 pp vs GUIMaker); 800 presents (+785 vs GUIMaker); RSS 326.5 MB (+104.4 MB vs GUIMaker); startup 482 ms (+34 ms); GPU 86.4 MB (-7.4 MB); pixel diff 14.48% vs GUIMaker.",
   "winner": "guimaker",
   "exit_code": 0,
-  "overhead": null
+  "overhead": null,
+  "floor_check": "median self-clock startup 1 ms is more than 10 % below the fastest run of its floor `floor-wgpu22-vulkan` (498 ms on vulkan): the app's startup clock stops too early or starts too late"
 }

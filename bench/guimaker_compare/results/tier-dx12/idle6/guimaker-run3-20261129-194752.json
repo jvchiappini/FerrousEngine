@@ -1,0 +1,358 @@
+{
+  "library": "guimaker",
+  "run": 3,
+  "scenario": "idle6",
+  "tier": "dx12",
+  "session_id": "20261130T003000Z",
+  "measured_at": "2026-11-29T22:47:52+00:00",
+  "floor": false,
+  "floor_library": "floor-wgpu23-dx12",
+  "mode": "idle6",
+  "startup_ms": 500.709,
+  "startup_ms_self": 500.709,
+  "startup_source": "self",
+  "idle_cpu_pct": 0.0,
+  "tail_cpu_pct": 0.0,
+  "hover_cpu_pct": null,
+  "button_cpu_pct": null,
+  "typing_cpu_pct": null,
+  "typing_chars": 0,
+  "bench_text_chars": 0,
+  "bench_focused": null,
+  "bench_key_events": null,
+  "bench_window_focused": null,
+  "bench_clicks": null,
+  "resize_drags": null,
+  "frames": 2,
+  "frames_total": 2,
+  "interaction_frames": null,
+  "interaction_window_ms": null,
+  "frames_external": null,
+  "frames_self": 2,
+  "frames_source": "self",
+  "idle_frames": 2,
+  "top_threads_cpu": [
+    [
+      9152,
+      0.0
+    ],
+    [
+      25768,
+      0.0
+    ],
+    [
+      39660,
+      0.0
+    ],
+    [
+      6800,
+      0.0
+    ],
+    [
+      28016,
+      0.0
+    ]
+  ],
+  "threads": [
+    {
+      "tid": 9152,
+      "name": "main",
+      "module": "guimaker-compare-guimaker.exe",
+      "kind": "",
+      "display": "tid 9152 main (guimaker-compare-guimaker.exe)",
+      "cpu_seconds": 0.0,
+      "cpu_pct": 0.0,
+      "wakeups_per_s": null
+    },
+    {
+      "tid": 25768,
+      "name": "",
+      "module": "ntdll.dll",
+      "kind": "system",
+      "display": "tid 25768 ntdll.dll (system)",
+      "cpu_seconds": 0.0,
+      "cpu_pct": 0.0,
+      "wakeups_per_s": null
+    },
+    {
+      "tid": 39660,
+      "name": "",
+      "module": "ntdll.dll",
+      "kind": "system",
+      "display": "tid 39660 ntdll.dll (system)",
+      "cpu_seconds": 0.0,
+      "cpu_pct": 0.0,
+      "wakeups_per_s": null
+    },
+    {
+      "tid": 6800,
+      "name": "",
+      "module": "ntdll.dll",
+      "kind": "system",
+      "display": "tid 6800 ntdll.dll (system)",
+      "cpu_seconds": 0.0,
+      "cpu_pct": 0.0,
+      "wakeups_per_s": null
+    },
+    {
+      "tid": 28016,
+      "name": "",
+      "module": "guimaker-compare-guimaker.exe",
+      "kind": "",
+      "display": "tid 28016 guimaker-compare-guimaker.exe",
+      "cpu_seconds": 0.0,
+      "cpu_pct": 0.0,
+      "wakeups_per_s": null
+    },
+    {
+      "tid": 37052,
+      "name": "notify-rs windows loop",
+      "module": "guimaker-compare-guimaker.exe",
+      "kind": "",
+      "display": "tid 37052 notify-rs windows loop (guimaker-compare-guimaker.exe)",
+      "cpu_seconds": 0.0,
+      "cpu_pct": 0.0,
+      "wakeups_per_s": null
+    },
+    {
+      "tid": 25072,
+      "name": "",
+      "module": "guimaker-compare-guimaker.exe",
+      "kind": "",
+      "display": "tid 25072 guimaker-compare-guimaker.exe",
+      "cpu_seconds": 0.0,
+      "cpu_pct": 0.0,
+      "wakeups_per_s": null
+    },
+    {
+      "tid": 22084,
+      "name": "",
+      "module": "guimaker-compare-guimaker.exe",
+      "kind": "",
+      "display": "tid 22084 guimaker-compare-guimaker.exe",
+      "cpu_seconds": 0.0,
+      "cpu_pct": 0.0,
+      "wakeups_per_s": null
+    }
+  ],
+  "thread_names": {
+    "9152": "tid 9152 main (guimaker-compare-guimaker.exe)",
+    "25768": "tid 25768 ntdll.dll (system)",
+    "39660": "tid 39660 ntdll.dll (system)",
+    "6800": "tid 6800 ntdll.dll (system)",
+    "28016": "tid 28016 guimaker-compare-guimaker.exe",
+    "37052": "tid 37052 notify-rs windows loop (guimaker-compare-guimaker.exe)",
+    "25072": "tid 25072 guimaker-compare-guimaker.exe",
+    "22084": "tid 22084 guimaker-compare-guimaker.exe",
+    "28532": "tid 28532 guimaker-compare-guimaker.exe",
+    "34912": "tid 34912 guimaker-compare-guimaker.exe",
+    "6400": "tid 6400 guimaker-compare-guimaker.exe",
+    "25464": "tid 25464 guimaker-compare-guimaker.exe",
+    "1196": "tid 1196 guimaker-compare-guimaker.exe",
+    "8864": "tid 8864 guimaker-compare-guimaker.exe",
+    "29712": "tid 29712 guimaker-compare-guimaker.exe",
+    "19896": "tid 19896 guimaker-compare-guimaker.exe",
+    "23280": "tid 23280 guimaker-compare-guimaker.exe",
+    "26040": "tid 26040 guimaker-compare-guimaker.exe",
+    "38348": "tid 38348 combase.dll",
+    "11748": "tid 11748 ntdll.dll (system)",
+    "36540": "tid 36540 ntdll.dll (system)",
+    "37644": "tid 37644 CRYPT32.dll",
+    "1908": "tid 1908 nvwgf2umx.dll (driver)",
+    "2596": "tid 2596 nvwgf2umx.dll (driver)",
+    "21836": "tid 21836 nvwgf2umx.dll (driver)",
+    "8456": "tid 8456 D3D Background Thread 0 (ucrtbase.dll)",
+    "13332": "tid 13332 D3D Background Thread 1 (ucrtbase.dll)",
+    "23416": "tid 23416 D3D Background Thread 2 (ucrtbase.dll)",
+    "38320": "tid 38320 D3D Background Thread 3 (ucrtbase.dll)",
+    "23088": "tid 23088 nvwgf2umx.dll (driver)",
+    "37420": "tid 37420 amdxx64.dll",
+    "23888": "tid 23888 amdxx64.dll",
+    "15612": "tid 15612 amdxx64.dll",
+    "11280": "tid 11280 amdxx64.dll",
+    "18036": "tid 18036 amdxx64.dll",
+    "3296": "tid 3296 amdxx64.dll",
+    "28992": "tid 28992 amdxx64.dll",
+    "30544": "tid 30544 amdxx64.dll",
+    "4264": "tid 4264 amdxx64.dll",
+    "6836": "tid 6836 amdxx64.dll",
+    "22772": "tid 22772 amdxx64.dll",
+    "38388": "tid 38388 amdxx64.dll",
+    "13540": "tid 13540 nvwgf2umx.dll (driver)",
+    "13180": "tid 13180 nvwgf2umx.dll (driver)"
+  },
+  "tail_top_thread": null,
+  "wakeups_per_s": null,
+  "wakeups_source": "unavailable",
+  "gpu_bytes": 98164736,
+  "gpu_source": "pdh-gpu-process-memory",
+  "rss_bytes": 167940096,
+  "wall_seconds": 14.303,
+  "hover_moves": 0,
+  "ui_thread_id": 9152,
+  "ui_thread_cpu_seconds": 0.0,
+  "pixel_diff": {
+    "comparable": true,
+    "note": "",
+    "width": 1618,
+    "height": 1047,
+    "sampled_pixels": 211756,
+    "mean_abs_channel_diff": 0.0,
+    "changed_pixel_ratio": 0.0
+  },
+  "capture_ok": true,
+  "capture_nonblack_ratio": 0.981,
+  "backend": "dx12",
+  "present_mode": "fifo",
+  "presentmon_present_modes": null,
+  "presentmon_sync_intervals": null,
+  "presentmon_sync_counts": null,
+  "presentmon_present_runtime": null,
+  "presentmon_frames_not_sync1": null,
+  "presentmon_fps": null,
+  "presentmon_frame_time_ms": null,
+  "vsync_ok": null,
+  "vsync_issue": null,
+  "display_refresh_hz": 144.0,
+  "hover_button_expected": null,
+  "interaction_ok": true,
+  "interaction_issue": null,
+  "interaction_unverified": null,
+  "present_source": "none",
+  "fonts": "roboto",
+  "versions": {
+    "ferrous_engine": "0.1.0 (workspace)",
+    "wgpu": "23.0.1",
+    "winit": "0.30.13"
+  },
+  "memory": {
+    "gpu_bytes": 5570620,
+    "cpu_bytes": 185858,
+    "total_bytes": 5756478,
+    "by_subsystem": [
+      {
+        "subsystem": "fonts",
+        "gpu_bytes": 5308416,
+        "cpu_bytes": 185858,
+        "total_bytes": 5494274
+      },
+      {
+        "subsystem": "gui",
+        "gpu_bytes": 262204,
+        "cpu_bytes": 0,
+        "total_bytes": 262204
+      }
+    ],
+    "largest": [
+      {
+        "label": "font:atlas 64px#0 texture",
+        "bytes": 5308416,
+        "subsystem": "Fonts",
+        "cpu": false
+      },
+      {
+        "label": "font:1f9c5030e9d1a7a911a021f2b4a67115#0 gpos kerning",
+        "bytes": 126860,
+        "subsystem": "Fonts",
+        "cpu": true
+      },
+      {
+        "label": "gui:instance instances",
+        "bytes": 98304,
+        "subsystem": "Gui",
+        "cpu": false
+      },
+      {
+        "label": "gui:icon instances",
+        "bytes": 57344,
+        "subsystem": "Gui",
+        "cpu": false
+      },
+      {
+        "label": "gui:text instances",
+        "bytes": 57344,
+        "subsystem": "Gui",
+        "cpu": false
+      },
+      {
+        "label": "font:1f9c5030e9d1a7a911a021f2b4a67115#0 kern pairs",
+        "bytes": 32768,
+        "subsystem": "Fonts",
+        "cpu": true
+      },
+      {
+        "label": "gui:svg vertices",
+        "bytes": 28672,
+        "subsystem": "Gui",
+        "cpu": false
+      },
+      {
+        "label": "font:1f9c5030e9d1a7a911a021f2b4a67115#0 glyph metrics",
+        "bytes": 21960,
+        "subsystem": "Fonts",
+        "cpu": true
+      },
+      {
+        "label": "gui:segment uniforms",
+        "bytes": 16384,
+        "subsystem": "Gui",
+        "cpu": false
+      },
+      {
+        "label": "font:1f9c5030e9d1a7a911a021f2b4a67115#0 glyph indices",
+        "bytes": 4270,
+        "subsystem": "Fonts",
+        "cpu": true
+      },
+      {
+        "label": "gui:svg indices",
+        "bytes": 4096,
+        "subsystem": "Gui",
+        "cpu": false
+      },
+      {
+        "label": "gui:quad vertices",
+        "bytes": 32,
+        "subsystem": "Gui",
+        "cpu": false
+      },
+      {
+        "label": "gui:quad indices",
+        "bytes": 12,
+        "subsystem": "Gui",
+        "cpu": false
+      },
+      {
+        "label": "gui:uniform",
+        "bytes": 8,
+        "subsystem": "Gui",
+        "cpu": false
+      },
+      {
+        "label": "gui:id staging",
+        "bytes": 4,
+        "subsystem": "Gui",
+        "cpu": false
+      },
+      {
+        "label": "gui:dummy texture",
+        "bytes": 4,
+        "subsystem": "Gui",
+        "cpu": false
+      }
+    ]
+  },
+  "features": {},
+  "reason": "winner (the one rule, PROTOCOL.md section 4.1); idle CPU 0.00%; 2 presents; RSS 162.3 MB; startup 502 ms; GPU 93.6 MB; pixel diff 0.00% vs GUIMaker. Above its own API floor `floor-wgpu23-dx12`: +25 ms startup, +0.00 pp CPU, +0 presents, +21.8 MB RSS, -248.0 MB GPU.",
+  "winner": "guimaker",
+  "exit_code": 0,
+  "source_warning": "PresentMon emitted no row for this run (a single first present presented while hidden is not captured); frames is the app's own count (frames_source=self); external startup unavailable; startup_ms is self-reported",
+  "overhead": {
+    "floor_library": "floor-wgpu23-dx12",
+    "startup_ms": 25.15799999999996,
+    "idle_cpu_pct": 0.0,
+    "frames": 0,
+    "rss_bytes": 22908928,
+    "gpu_bytes": -260038656
+  }
+}

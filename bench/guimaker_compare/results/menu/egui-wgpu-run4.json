@@ -233,8 +233,9 @@
   },
   "memory": null,
   "features": {},
-  "reason": "measured against GUIMaker; idle CPU 0.02% (-0.03 pp vs GUIMaker); 46 presents (+0 vs GUIMaker); RSS 324.0 MB (+98.9 MB vs GUIMaker); startup 485 ms (-1 ms); GPU 86.4 MB (-15.9 MB); pixel diff 14.81% vs GUIMaker.",
+  "reason": "measured against GUIMaker; GUIMaker not measured in this tier; idle CPU 0.02%; 46 presents; RSS 324.0 MB; startup 485 ms; GPU 86.4 MB; pixel diff 14.81% vs GUIMaker.",
   "winner": "imgui",
   "exit_code": 0,
-  "overhead": null
+  "overhead": null,
+  "floor_check": "median self-clock startup 1 ms is more than 10 % below the fastest run of its floor `floor-wgpu22-vulkan` (498 ms on vulkan): the app's startup clock stops too early or starts too late"
 }

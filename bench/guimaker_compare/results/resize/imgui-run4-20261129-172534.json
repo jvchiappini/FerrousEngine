@@ -296,7 +296,7 @@
   },
   "memory": null,
   "features": {},
-  "reason": "measured against GUIMaker; idle CPU 0.10% (+0.02 pp vs GUIMaker); 8 presents (+0 vs GUIMaker); RSS 197.0 MB (-33.5 MB vs GUIMaker); startup 555 ms (+58 ms); GPU 281.0 MB (+172.1 MB); pixel diff 25.93% vs GUIMaker.",
+  "reason": "measured against GUIMaker; idle CPU 0.10% (-0.02 pp vs GUIMaker); 8 presents (+0 vs GUIMaker); RSS 197.0 MB (-33.7 MB vs GUIMaker); startup 555 ms (+112 ms); GPU 281.0 MB (+166.0 MB); pixel diff 25.93% vs GUIMaker.",
   "winner": "guimaker",
   "exit_code": 0,
   "source_warning": "PresentMon emitted no row for this run (a single first present presented while hidden is not captured); frames is the app's own count (frames_source=self); external startup unavailable; startup_ms is self-reported",

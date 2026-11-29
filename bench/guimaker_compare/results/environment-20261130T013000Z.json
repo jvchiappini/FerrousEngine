@@ -1,0 +1,29 @@
+{
+  "command": "python run_compare.py --confirmed-host-free --presentmon 'C:\\Users\\jvchi\\CARPETAS\\FerrousEngine\\out\\tools\\PresentMon-2.6.0-x64.exe' --runs 5 --scenario hover_body --scenario menu --interactive-tier vulkan --only egui-wgpu iced imgui",
+  "cpu": "AMD Ryzen 5 8645HS w/ Radeon 760M Graphics",
+  "display_refresh_hz": 144.0,
+  "dpi_awareness": 2,
+  "dpi_scale": 1.25,
+  "gpus": [
+    {
+      "driver_version": "32.0.32029.2010",
+      "name": "AMD Radeon(TM) Graphics"
+    },
+    {
+      "driver_version": "32.0.15.9282",
+      "name": "NVIDIA GeForce RTX 4050 Laptop GPU"
+    }
+  ],
+  "host": "IngChiappini",
+  "measurement_date": "2026-11-29T23:36:58+00:00",
+  "os": "Windows 10 Home 25H2 (build 26200)",
+  "platform": "Windows-11-10.0.26200-SP0",
+  "protocol": "bench/guimaker_compare/PROTOCOL.md",
+  "python": "3.13.1",
+  "remote_session": false,
+  "screen_px": [
+    1920,
+    1080
+  ],
+  "session_id": "20261130T013000Z"
+}

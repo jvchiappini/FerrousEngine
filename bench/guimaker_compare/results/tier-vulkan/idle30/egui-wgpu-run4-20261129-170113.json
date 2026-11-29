@@ -236,7 +236,7 @@
   },
   "memory": null,
   "features": {},
-  "reason": "measured against GUIMaker; idle CPU 0.03% (+0.02 pp vs GUIMaker); 15 presents (+13 vs GUIMaker); RSS 324.2 MB (+102.5 MB vs GUIMaker); startup 494 ms (-11 ms); GPU 79.9 MB (-16.1 MB); pixel diff 14.48% vs GUIMaker. Above its own API floor `floor-wgpu22-vulkan`: -27 ms startup, +0.01 pp CPU, +13 presents, +139.4 MB RSS, -8.5 MB GPU.",
+  "reason": "measured against GUIMaker; idle CPU 0.03% (+0.02 pp vs GUIMaker); 15 presents (+13 vs GUIMaker); RSS 324.2 MB (+103.3 MB vs GUIMaker); startup 494 ms (+26 ms); GPU 79.9 MB (-13.9 MB); pixel diff 14.48% vs GUIMaker. Above its own API floor `floor-wgpu22-vulkan`: -27 ms startup, +0.01 pp CPU, +13 presents, +139.4 MB RSS, -8.5 MB GPU.",
   "winner": "guimaker",
   "exit_code": 0,
   "overhead": {

@@ -226,8 +226,8 @@
   },
   "memory": null,
   "features": {},
-  "reason": "measured against GUIMaker; idle CPU 0.01% (+0.01 pp vs GUIMaker); 5 presents (+2 vs GUIMaker); RSS 135.6 MB (-22.7 MB vs GUIMaker); startup 240 ms (-195 ms); GPU 58.5 MB (-20.5 MB); pixel diff 14.48% vs GUIMaker. Above its own API floor `floor-glow`: +61 ms startup, -0.01 pp CPU, +3 presents, +22.7 MB RSS, +1.6 MB GPU.",
-  "winner": "slint",
+  "reason": "measured against GUIMaker; idle CPU 0.01% (-0.01 pp vs GUIMaker); 5 presents (+3 vs GUIMaker); RSS 135.6 MB (-17.4 MB vs GUIMaker); startup 240 ms (-154 ms); GPU 58.5 MB (-14.0 MB); pixel diff 14.48% vs GUIMaker. Above its own API floor `floor-glow`: +61 ms startup, -0.01 pp CPU, +3 presents, +22.7 MB RSS, +1.6 MB GPU.",
+  "winner": "guimaker",
   "exit_code": 0,
   "source_warning": "PresentMon emitted no row for this run (a single first present presented while hidden is not captured); frames is the app's own count (frames_source=self); external startup unavailable; startup_ms is self-reported",
   "overhead": {

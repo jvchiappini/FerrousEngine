@@ -33,13 +33,29 @@ An app that draws less is not lighter; its pixel diff will say so.
 6. When PresentMon is the present source, an ETW `wpr` capture is still started
    for **context switches** unless `--no-wake-etw` is passed. `wakeups_source`
    records which source produced the numbers.
-7. **One startup clock origin.** When PresentMon emits no row for the first
-   present (a single present while the window is still hidden), `startup_ms`
-   falls back to the app's own `startup_ms` (`startup_source: self`). That
-   clock starts on the **first line of `main`** in every app and every floor
-   (`Instant::now()`; GUIMaker calls `startup::begin_from_env()`). Starting it
-   later (eframe's app constructor, iced's boot closure, after the event
-   loop) hides the platform startup; egui/glow reported 3 ms that way.
+7. **One startup clock.** When PresentMon emits no row for the first present
+   (a single present while the window is still hidden), `startup_ms` falls
+   back to the app's own `startup_ms` (`startup_source: self`). That clock
+   **starts on the first line of `main`** in every app and every floor
+   (`Instant::now()`; GUIMaker calls `startup::begin_from_env()`) and **stops
+   when the first present returns**:
+   - floors (wgpu and glow) and ImGui print after `present()` /
+     `swap_buffers()`; GUIMaker records `engine: first frame presented`;
+   - eframe (egui, egui-wgpu) has no hook after its present, but shows its
+     hidden window when the first frame is done: a short-lived thread waits
+     for that visibility flip (after the present on wgpu, just before
+     `swap_buffers` on glow);
+   - Slint prints on its first `AfterRendering` notification (after the
+     render, before the swap);
+   - iced has no post-present hook and its window is visible from creation;
+     it prints on the first real draw (a 1x1 `FrameProbe` widget), after
+     layout and before the present. This is the one known early stop.
+
+   Stopping before the first frame hid the platform's first-present cost: on
+   GL the first wgpu present is 130 to 165 ms (the NVIDIA driver compiles the
+   programs on the first draw and swap), which GUIMaker paid and the floors
+   did not. egui/glow once reported 3 ms because its clock started in eframe's
+   app constructor.
 8. **Floor check.** No app may start below its own raw-API floor (same tier,
    same wgpu/glow version). A cell (scenario, tier, app) whose median startup
    is more than **10 %** below the fastest run of its floor is rejected: it
@@ -215,6 +231,15 @@ comparable.
   ImGui on resize), `frames` falls back to the app's own count, which must
   count redraws: iced counts them with a 1x1 `FrameProbe` widget whose `draw`
   runs on every redraw, because iced does not call `view()` after a resize.
+- **The pointer starts outside every window.** Before each app is created,
+  in every scenario, the harness parks the pointer at the top-right screen
+  corner. A pointer left over a control by the previous run started a hover at
+  startup (13 presents for an app with a 90 ms fade, 1 for an instant one).
+- **Button hover on an uncovered window.** With the pointer still parked, the
+  harness raises the window to the top without activating or moving it, and
+  checks with `WindowFromPoint` that the button is not covered. A terminal
+  left over the bench strip otherwise received the hover (GUIMaker presented
+  4 frames, no fade, after `hover_body`).
 - **Real pointer input before a click.** The typing field click is preceded by
   `SendInput` pointer moves onto the field. `SetCursorPos` alone produced no
   `CursorMoved` in winit, so eframe had no pointer position and dropped the

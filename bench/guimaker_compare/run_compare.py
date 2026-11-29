@@ -1886,9 +1886,18 @@ def button_hover_worker(pid: int, title: str, duration: float) -> None:
     if not geometry:
         return
     user32.SetCursorPos(max(0, int(user32.GetSystemMetrics(SM_CXSCREEN)) - 10), 10)
+    # Bring the window above every other one without activating or moving it
+    # while the pointer is parked outside it: a window left on top by the
+    # previous run (a terminal over the bench strip) otherwise receives the
+    # hover, and the app presents nothing (GUIMaker "4 frames" after
+    # hover_body). Raising here cannot start a hover at the old position.
+    user32.SetWindowPos(hwnd, -1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)  # TOPMOST, NOSIZE|NOMOVE|NOACTIVATE
     time.sleep(1.2)
     x = int(round(geometry["x"] + geometry["scale"] * BENCH_BUTTON[0]))
     y = int(round(geometry["y"] + geometry["scale"] * (geometry["logical_height"] + BENCH_BUTTON[1])))
+    under = user32.WindowFromPoint(POINT(x, y))
+    if not under or int(user32.GetAncestor(under, GA_ROOT) or 0) != int(hwnd):
+        print(f"warning: the bench button at {x},{y} is covered by another window", file=sys.stderr)
     # The scenario is a *parked* hover: one move onto the button, then hold.
     # Re-posting SetCursorPos every 0.25 s turns the hold into a pointer stream
     # and makes a UI that repaints on motion look busy.
@@ -2196,11 +2205,12 @@ def run_once(
         "w", suffix=".err", prefix=f"{lib}-", delete=False, encoding="utf-8"
     )
 
-    if action == "hover_button":
-        # The cursor persists across runs. Park it outside the window before
-        # the app is created, so its first pointer move is the one onto the
-        # button (a single hover transition, not hover-out + hover-in).
-        user32.SetCursorPos(max(0, int(user32.GetSystemMetrics(SM_CXSCREEN)) - 10), 10)
+    # The cursor persists across runs. Park it outside the window before the
+    # app is created in *every* scenario: a cursor left over a control by the
+    # previous run starts a hover at startup (13 presents for an app with a
+    # 90 ms fade, 1 for an instant one), which is not the scenario's work.
+    # For a button hover it also makes the first move the one onto the button.
+    user32.SetCursorPos(max(0, int(user32.GetSystemMetrics(SM_CXSCREEN)) - 10), 10)
     started = time.perf_counter()
     command = [str(exe), "--seconds", str(seconds), "--fonts", fonts]
     if action == "resize":

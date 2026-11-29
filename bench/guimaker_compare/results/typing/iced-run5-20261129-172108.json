@@ -260,7 +260,7 @@
   },
   "memory": null,
   "features": {},
-  "reason": "winner (the one rule, PROTOCOL.md section 4.1); idle CPU 0.15% (-0.09 pp vs GUIMaker); 119 presents (-81 vs GUIMaker); RSS 211.4 MB (-14.1 MB vs GUIMaker); startup 546 ms (+52 ms); GPU 71.5 MB (-24.3 MB); pixel diff 13.37% vs GUIMaker.",
+  "reason": "winner (the one rule, PROTOCOL.md section 4.1); idle CPU 0.15% (-0.10 pp vs GUIMaker); 119 presents (-59 vs GUIMaker); RSS 211.4 MB (-13.5 MB vs GUIMaker); startup 546 ms (+97 ms); GPU 71.5 MB (-24.3 MB); pixel diff 13.37% vs GUIMaker.",
   "winner": "iced",
   "exit_code": 0,
   "overhead": null

@@ -207,6 +207,12 @@ impl ApplicationHandler for App {
             }
             WindowEvent::RedrawRequested => {
                 let frame = self.frames.fetch_add(1, Ordering::Relaxed) + 1;
+                if let Some(gfx) = self.gfx.as_mut() {
+                    render(gfx);
+                }
+                // Startup ends when the first present returns (PROTOCOL 1.7),
+                // the same point for every app; it used to stop before this
+                // frame was drawn and presented.
                 if frame == 1 {
                     println!(
                         "startup_ms {}",
@@ -214,9 +220,6 @@ impl ApplicationHandler for App {
                     );
                     println!("bench_ready");
                     let _ = std::io::stdout().flush();
-                }
-                if let Some(gfx) = self.gfx.as_mut() {
-                    render(gfx);
                 }
                 if self.spin {
                     if let Some(gfx) = self.gfx.as_ref() {

@@ -548,15 +548,13 @@ impl ApplicationHandler for App {
             }
             WindowEvent::RedrawRequested => {
                 let frame = self.frames.fetch_add(1, Ordering::Relaxed) + 1;
+                render_frame(gfx, &mut self.bench_input, &mut self.menu_open);
+                // Startup ends when the first present returns (PROTOCOL 1.7).
                 if frame == 1 {
                     println!(
                         "startup_ms {}",
                         self.started.elapsed().as_secs_f64() * 1000.0
                     );
-                    let _ = std::io::stdout().flush();
-                }
-                render_frame(gfx, &mut self.bench_input, &mut self.menu_open);
-                if frame == 1 {
                     println!("bench_ready");
                     let _ = std::io::stdout().flush();
                 }

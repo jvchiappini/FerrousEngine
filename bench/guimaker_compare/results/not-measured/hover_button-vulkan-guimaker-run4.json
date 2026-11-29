@@ -1,0 +1,11 @@
+{
+  "library": "guimaker",
+  "run": 4,
+  "scenario": "hover_button",
+  "tier": "vulkan",
+  "session_id": "20261129T230000Z",
+  "error": "GUIMaker button hover presented 4 frames; expected about 14 at 144 Hz (ceil(90 ms x refresh) + 1, including the hover and settle frames)",
+  "rejected": true,
+  "measured": false,
+  "app_err_tail": null
+}

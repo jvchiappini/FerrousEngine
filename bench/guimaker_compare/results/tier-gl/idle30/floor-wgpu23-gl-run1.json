@@ -223,7 +223,7 @@
   "memory": null,
   "features": {},
   "reason": "raw-API floor (clear-only, no UI or text); idle 0.02%, n/a presents, RSS 126.6 MB, pixel diff 94.48% vs GUIMaker.",
-  "winner": "slint",
+  "winner": "guimaker",
   "exit_code": 0,
   "source_warning": "PresentMon emitted no row for this run (a single first present presented while hidden is not captured); frames is the app's own count (frames_source=self); external startup unavailable; startup_ms is self-reported",
   "overhead": null

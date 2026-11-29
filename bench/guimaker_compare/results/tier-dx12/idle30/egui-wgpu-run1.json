@@ -229,8 +229,8 @@
   },
   "memory": null,
   "features": {},
-  "reason": "measured against GUIMaker; idle CPU 0.00% (-0.01 pp vs GUIMaker); 7 presents (+4 vs GUIMaker); RSS 239.2 MB (+75.2 MB vs GUIMaker); startup 423 ms (-259 ms); GPU 343.9 MB (+242.0 MB); pixel diff 14.47% vs GUIMaker. Above its own API floor `floor-wgpu22-dx12`: -30 ms startup, +0.00 pp CPU, +5 presents, +107.4 MB RSS, +2.1 MB GPU.",
-  "winner": "imgui",
+  "reason": "measured against GUIMaker; idle CPU 0.00% (+0.00 pp vs GUIMaker); 7 presents (+5 vs GUIMaker); RSS 239.2 MB (+76.9 MB vs GUIMaker); startup 423 ms (-70 ms); GPU 343.9 MB (+250.3 MB); pixel diff 14.47% vs GUIMaker. Above its own API floor `floor-wgpu22-dx12`: -30 ms startup, +0.00 pp CPU, +5 presents, +107.4 MB RSS, +2.1 MB GPU.",
+  "winner": "guimaker",
   "exit_code": 0,
   "overhead": {
     "floor_library": "floor-wgpu22-dx12",

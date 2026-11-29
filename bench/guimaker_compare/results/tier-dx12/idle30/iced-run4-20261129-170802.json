@@ -241,8 +241,8 @@
   },
   "memory": null,
   "features": {},
-  "reason": "measured against GUIMaker; idle CPU 0.00% (-0.01 pp vs GUIMaker); 3 presents (+0 vs GUIMaker); RSS 202.9 MB (+38.9 MB vs GUIMaker); startup 593 ms (-89 ms); GPU 329.2 MB (+227.3 MB); pixel diff 13.25% vs GUIMaker. Above its own API floor `floor-wgpu22-dx12`: +139 ms startup, +0.00 pp CPU, +1 presents, +71.1 MB RSS, -12.7 MB GPU.",
-  "winner": "imgui",
+  "reason": "measured against GUIMaker; idle CPU 0.00% (+0.00 pp vs GUIMaker); 3 presents (+1 vs GUIMaker); RSS 202.9 MB (+40.7 MB vs GUIMaker); startup 593 ms (+100 ms); GPU 329.2 MB (+235.6 MB); pixel diff 13.25% vs GUIMaker. Above its own API floor `floor-wgpu22-dx12`: +139 ms startup, +0.00 pp CPU, +1 presents, +71.1 MB RSS, -12.7 MB GPU.",
+  "winner": "guimaker",
   "exit_code": 0,
   "source_warning": "PresentMon emitted no row for this run (a single first present presented while hidden is not captured); frames is the app's own count (frames_source=self); external startup unavailable; startup_ms is self-reported",
   "overhead": {

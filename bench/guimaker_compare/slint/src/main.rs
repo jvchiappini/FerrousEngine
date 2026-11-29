@@ -331,6 +331,9 @@ fn register_roboto() {
 }
 
 fn main() -> Result<(), slint::PlatformError> {
+    // Startup origin: the first line of `main`, like every bench app (it used
+    // to start after the Roboto registration).
+    let started = Instant::now();
     let seconds = parse_arg("--seconds")
         .and_then(|value| value.parse().ok())
         .unwrap_or(8.0);
@@ -342,21 +345,29 @@ fn main() -> Result<(), slint::PlatformError> {
         register_roboto();
     }
 
-    let started = Instant::now();
     let ui = AppWindow::new()?;
     ui.set_show_fallback(fonts == "default");
 
     // Slint paints on demand: no repeated timer, so an idle window is idle.
-    // One single-shot reports the first frame; a watchdog prints the frame
-    // count and exits, because Slint has no global exit from a thread.
-    let frames = Arc::new(AtomicU64::new(1));
+    // The rendering notifier counts every real render (the counter used to be
+    // a constant 1) and reports startup after the first one; a watchdog prints
+    // the frame count and exits, because Slint has no global exit from a
+    // thread. `AfterRendering` is the latest hook Slint offers: after the
+    // frame is rendered, before the buffer swap (recorded in PROTOCOL.md).
+    let frames = Arc::new(AtomicU64::new(0));
     let frames_for_print = Arc::clone(&frames);
-    let first = started;
-    slint::Timer::single_shot(Duration::from_millis(1), move || {
-        println!("startup_ms {}", first.elapsed().as_secs_f64() * 1000.0);
-        println!("bench_ready");
-        let _ = std::io::stdout().flush();
-    });
+    let rendered = Arc::clone(&frames);
+    ui.window()
+        .set_rendering_notifier(move |state, _| {
+            if matches!(state, slint::RenderingState::AfterRendering)
+                && rendered.fetch_add(1, Ordering::Relaxed) == 0
+            {
+                println!("startup_ms {}", started.elapsed().as_secs_f64() * 1000.0);
+                println!("bench_ready");
+                let _ = std::io::stdout().flush();
+            }
+        })
+        .expect("the femtovg renderer supports a rendering notifier");
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_secs_f64(seconds));
         println!("frames {}", frames_for_print.load(Ordering::Relaxed));

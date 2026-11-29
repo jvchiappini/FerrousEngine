@@ -225,7 +225,7 @@
   },
   "memory": null,
   "features": {},
-  "reason": "winner (the one rule, PROTOCOL.md section 4.1); idle CPU 0.02% (-0.03 pp vs GUIMaker); 6 presents (-40 vs GUIMaker); RSS 189.7 MB (-35.4 MB vs GUIMaker); startup 537 ms (+51 ms); GPU 274.4 MB (+172.1 MB); pixel diff 24.97% vs GUIMaker.",
+  "reason": "winner (the one rule, PROTOCOL.md section 4.1); idle CPU 0.02% (-0.04 pp vs GUIMaker); 6 presents (-34 vs GUIMaker); RSS 189.7 MB (-33.4 MB vs GUIMaker); startup 537 ms (+94 ms); GPU 274.4 MB (+180.6 MB); pixel diff 24.97% vs GUIMaker.",
   "winner": "imgui",
   "exit_code": 0,
   "source_warning": "PresentMon emitted no row for this run (a single first present presented while hidden is not captured); frames is the app's own count (frames_source=self); external startup unavailable; startup_ms is self-reported",

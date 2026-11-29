@@ -234,7 +234,7 @@
   },
   "memory": null,
   "features": {},
-  "reason": "measured against GUIMaker; idle CPU 0.83% (+0.74 pp vs GUIMaker); 586 presents (+571 vs GUIMaker); RSS 190.1 MB (-32.1 MB vs GUIMaker); startup 515 ms (+26 ms); GPU 278.6 MB (+182.6 MB); pixel diff 24.64% vs GUIMaker.",
+  "reason": "measured against GUIMaker; idle CPU 0.83% (+0.77 pp vs GUIMaker); 586 presents (+571 vs GUIMaker); RSS 190.1 MB (-32.0 MB vs GUIMaker); startup 515 ms (+68 ms); GPU 278.6 MB (+184.8 MB); pixel diff 24.64% vs GUIMaker.",
   "winner": "guimaker",
   "exit_code": 0,
   "overhead": null

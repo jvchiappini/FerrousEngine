@@ -59,6 +59,9 @@ impl Model {
             println!("frames {}", counter.load(Ordering::Relaxed));
             println!("bench_text_chars {}", chars.load(Ordering::Relaxed));
             let _ = std::io::stdout().flush();
+            // The runner prints this on a normal exit; the watchdog exits the
+            // process first, so print the same inventory here.
+            eprintln!("memory-report {}", ferrous_engine::memory::report_json(40));
             std::process::exit(0);
         });
         Self {

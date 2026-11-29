@@ -83,7 +83,10 @@ const ACCENT: Color = Color {
 /// iced calls `view()` only after a message, not after a resize (it re-lays out
 /// the cached tree), so counting `view()` calls missed every resize redraw and
 /// reported 1 frame for a window that did repaint. This counts what iced draws.
-struct FrameProbe(Arc<AtomicU64>);
+struct FrameProbe {
+    drawn: Arc<AtomicU64>,
+    started: Instant,
+}
 
 impl<Message, Theme, Renderer> iced::advanced::Widget<Message, Theme, Renderer> for FrameProbe
 where
@@ -112,7 +115,18 @@ where
         _cursor: iced::advanced::mouse::Cursor,
         _viewport: &iced::Rectangle,
     ) {
-        self.0.fetch_add(1, Ordering::Relaxed);
+        if self.drawn.fetch_add(1, Ordering::Relaxed) == 0 {
+            // Startup (PROTOCOL 1.7): iced has no hook after its present, so
+            // the latest point the bench can see is the first real draw, after
+            // layout and before the present. The other apps stop the clock
+            // once the first present returns; this is recorded in PROTOCOL.md.
+            println!(
+                "startup_ms {}",
+                self.started.elapsed().as_secs_f64() * 1000.0
+            );
+            println!("bench_ready");
+            let _ = std::io::stdout().flush();
+        }
     }
 }
 
@@ -127,7 +141,7 @@ where
 
 struct App {
     started: Instant,
-    /// `view()` calls; only used to print startup on the first one.
+    /// `view()` calls, reported as `bench_views`.
     frames: Arc<AtomicU64>,
     /// Real redraws, counted by `FrameProbe`; reported as `frames`.
     drawn: Arc<AtomicU64>,
@@ -456,15 +470,7 @@ fn footer() -> Element<'static, Message> {
 }
 
 fn view(state: &App) -> Element<'_, Message> {
-    let frame = state.frames.fetch_add(1, Ordering::Relaxed) + 1;
-    if frame == 1 {
-        println!(
-            "startup_ms {}",
-            state.started.elapsed().as_secs_f64() * 1000.0
-        );
-        println!("bench_ready");
-        let _ = std::io::stdout().flush();
-    }
+    state.frames.fetch_add(1, Ordering::Relaxed);
     let body = row![
         container(recent_projects())
             .width(Length::FillPortion(55))
@@ -499,7 +505,13 @@ fn view(state: &App) -> Element<'_, Message> {
         layers.push(bench_menu());
     }
     // Topmost layer, so the stack always draws it.
-    layers.push(FrameProbe(Arc::clone(&state.drawn)).into());
+    layers.push(
+        FrameProbe {
+            drawn: Arc::clone(&state.drawn),
+            started: state.started,
+        }
+        .into(),
+    );
     stack(layers).into()
 }
 

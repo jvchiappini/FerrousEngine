@@ -233,11 +233,7 @@ impl eframe::App for CompareApp {
         });
         self.window_focused.store(window_focused, Ordering::Relaxed);
         if frame == 1 {
-            println!(
-                "startup_ms {}",
-                self.started.elapsed().as_secs_f64() * 1000.0
-            );
-            println!("bench_ready");
+            report_startup_when_shown(self.started);
         }
 
         // The watchdog thread is the only exit, so its report (frames, text
@@ -411,6 +407,45 @@ fn field(ui: &mut egui::Ui, label: &str, value: &str) {
 
 fn link(ui: &mut egui::Ui, text: &str) {
     ui.label(RichText::new(text).size(14.0).color(MUTED));
+}
+
+/// Prints `startup_ms` when the first frame is on screen (PROTOCOL 1.7).
+///
+/// eframe has no hook after its first present, but it keeps the window hidden
+/// until the first frame is painted and shows it then: through wgpu right
+/// after the present, through glow just before `swap_buffers`. A short-lived
+/// thread waits for that visibility flip, so the clock stops at the same point
+/// as the other apps (it used to stop in the first `update`, before drawing).
+fn report_startup_when_shown(started: Instant) {
+    std::thread::spawn(move || {
+        #[cfg(windows)]
+        {
+            #[link(name = "user32")]
+            extern "system" {
+                fn FindWindowW(class: *const u16, title: *const u16) -> isize;
+                fn IsWindowVisible(hwnd: isize) -> i32;
+            }
+            let title: Vec<u16> = "guimaker-compare-egui-wgpu"
+                .encode_utf16()
+                .chain(Some(0))
+                .collect();
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while Instant::now() < deadline {
+                // SAFETY: a NUL-terminated UTF-16 title and plain handle queries.
+                let shown = unsafe {
+                    let hwnd = FindWindowW(std::ptr::null(), title.as_ptr());
+                    hwnd != 0 && IsWindowVisible(hwnd) != 0
+                };
+                if shown {
+                    break;
+                }
+                std::thread::sleep(Duration::from_micros(250));
+            }
+        }
+        println!("startup_ms {}", started.elapsed().as_secs_f64() * 1000.0);
+        println!("bench_ready");
+        let _ = std::io::stdout().flush();
+    });
 }
 
 fn parse_arg(name: &str) -> Option<String> {

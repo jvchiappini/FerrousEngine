@@ -225,7 +225,7 @@
   },
   "memory": null,
   "features": {},
-  "reason": "measured against GUIMaker; idle CPU 0.01% (+0.01 pp vs GUIMaker); 2 presents (+0 vs GUIMaker); RSS 189.0 MB (-32.7 MB vs GUIMaker); startup 532 ms (+28 ms); GPU 272.3 MB (+176.3 MB); pixel diff 24.61% vs GUIMaker. Above its own API floor `floor-wgpu-vulkan`: -2 ms startup, +0.00 pp CPU, +0 presents, +2.6 MB RSS, +0.0 MB GPU.",
+  "reason": "measured against GUIMaker; idle CPU 0.01% (+0.01 pp vs GUIMaker); 2 presents (+0 vs GUIMaker); RSS 189.0 MB (-31.9 MB vs GUIMaker); startup 532 ms (+64 ms); GPU 272.3 MB (+178.6 MB); pixel diff 24.61% vs GUIMaker. Above its own API floor `floor-wgpu-vulkan`: -2 ms startup, +0.00 pp CPU, +0 presents, +2.6 MB RSS, +0.0 MB GPU.",
   "winner": "guimaker",
   "exit_code": 0,
   "source_warning": "PresentMon emitted no row for this run (a single first present presented while hidden is not captured); frames is the app's own count (frames_source=self); external startup unavailable; startup_ms is self-reported",
