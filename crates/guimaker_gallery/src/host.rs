@@ -585,25 +585,21 @@ impl<A: GuiApp> GuiHost<A> {
     ///
     /// A pointer-only move consults the UI: it asks for a frame only when the
     /// hit under the pointer changes, a drag or scroll is in flight, or a
-    /// press/capture is active. Every other event asks for a frame. The check
+    /// press/capture is active. A key release asks for none (it routes to
+    /// nothing; see `Ui::event_can_change_paint`). Every other event asks for
+    /// a frame. The check
     /// and the router share one hit test (`Ui::pointer_move_changes` calls the
     /// same `pick_interactive` the router does), so they cannot disagree about
     /// what is hovered (prompt 15 Phase 9D finding 2). `on_window_event` and the
     /// host-level test use this method.
     pub fn events_need_frame(&mut self, events: &[InputEvent]) -> bool {
-        let mut pointer_only = true;
+        // Every event is asked (no short circuit), so the hit cache sees the
+        // same sequence of moves as before.
         let mut changes = false;
         for event in events {
-            match event {
-                InputEvent::PointerMoved { position } => {
-                    if self.ui.pointer_move_changes(*position) {
-                        changes = true;
-                    }
-                }
-                _ => pointer_only = false,
-            }
+            changes |= self.ui.event_can_change_paint(event);
         }
-        !pointer_only || changes
+        changes
     }
 }
 
@@ -908,6 +904,7 @@ mod tests {
     use ferrous_engine::winit::keyboard::{Key, ModifiersState, NamedKey};
     use glam::Vec2;
     use guimaker::geom::Size;
+    use guimaker::input::shortcut::ShortcutKey;
     use guimaker::input::{InputEvent, PointerButton};
     use guimaker::style::{SizeSpec, Tone};
     use guimaker::theme::{ColorRole, Duration, Radius, Spacing, Theme};
@@ -1041,5 +1038,34 @@ mod tests {
             position: still_inside,
             button: PointerButton::Primary,
         }]));
+    }
+
+    /// Ten typed characters ask for ten frames: the press and its text ask
+    /// for one, the release for none (prompt 15 Phase 9D Part B: typing
+    /// presented 200 frames against 119 for iced and ImGui).
+    #[test]
+    fn ten_typed_characters_ask_for_ten_frames() {
+        let mut host = GuiHost::new(Hoverable);
+        host.ui.set_viewport(Size::new(400.0, 120.0), 1.0);
+        let view = host.app.view();
+        host.ui.paint(&view, &mut host.frame, &mut host.text);
+        let mut frames = 0;
+        for ch in "abcdefghij".chars() {
+            let key = ShortcutKey::Letter(ch.to_ascii_uppercase() as u8);
+            let press = [
+                InputEvent::KeyDown { key, repeat: false },
+                InputEvent::Text(ch.to_string()),
+            ];
+            if host.events_need_frame(&press) {
+                frames += 1;
+            }
+            if host.events_need_frame(&[InputEvent::KeyUp { key }]) {
+                frames += 1;
+            }
+        }
+        assert_eq!(
+            frames, 10,
+            "one frame per typed character, none per release"
+        );
     }
 }

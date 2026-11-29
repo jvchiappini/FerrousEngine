@@ -357,6 +357,22 @@ impl<Msg: Clone> Ui<Msg> {
         self.input.pressed.is_some() || self.input.captured.is_some()
     }
 
+    /// Whether routing `event` can change what is painted.
+    ///
+    /// A host asks this before it requests a frame for an input event. A
+    /// pointer move defers to [`Self::pointer_move_changes`]; a key release
+    /// routes to nothing (no widget reacts to `KeyUp`), so it never needs a
+    /// frame. Typing therefore presents once per character, not once for the
+    /// press and again for the release. Every other event may change state.
+    #[must_use]
+    pub fn event_can_change_paint(&mut self, event: &InputEvent) -> bool {
+        match event {
+            InputEvent::PointerMoved { position } => self.pointer_move_changes(*position),
+            InputEvent::KeyUp { .. } => false,
+            _ => true,
+        }
+    }
+
     /// The keyed store, mutably (an app may set a scroll offset or focus).
     pub fn store_mut(&mut self) -> &mut Store {
         &mut self.store
