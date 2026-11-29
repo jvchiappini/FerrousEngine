@@ -239,6 +239,12 @@ pub(crate) struct Scheduler {
     /// coalesces these, but tracking it keeps the scheduler's answer stable
     /// if `about_to_wait` runs again before the redraw.
     pending: bool,
+    /// On-demand frames may not start before this instant: the monitor's next
+    /// refresh after the last present. Without it an animating app renders
+    /// several frames per present, queues them, and a 90 ms fade is shown over
+    /// ~140 ms. Display-rate by default; `None` means no pacing (hidden or
+    /// headless).
+    not_before: Option<Instant>,
     /// Monotonic count of the frames this scheduler has been asked for (an app
     /// request, an input event, a scheduled wake that fired). The runner
     /// snapshots it when the first frame is shown: if it moved before the OS
@@ -255,8 +261,14 @@ impl Scheduler {
             input: false,
             deadline: None,
             pending: false,
+            not_before: None,
             requests: 0,
         }
+    }
+
+    /// Pace the next on-demand frame to the monitor refresh after a present.
+    pub(crate) fn set_not_before(&mut self, when: Option<Instant>) {
+        self.not_before = when;
     }
 
     /// How many frames have been asked for so far. Read by the runner's
@@ -329,6 +341,14 @@ impl Scheduler {
             }
             RedrawPolicy::OnDemand => {
                 if self.input || self.requested {
+                    // Display-rate pacing: hold the request until the monitor
+                    // refresh after the last present. The request is not
+                    // consumed, so it still draws at the deadline.
+                    if let Some(when) = self.not_before {
+                        if now < when {
+                            return NextFrame::WaitUntil(when);
+                        }
+                    }
                     self.input = false;
                     self.requested = false;
                     self.pending = true;
@@ -480,6 +500,31 @@ mod tests {
         runner.advance_to(start + Duration::from_secs(1));
         assert_eq!(runner.frames, 1);
         assert_eq!(runner.presented_at, vec![start]);
+    }
+
+    #[test]
+    fn an_on_demand_request_waits_for_the_monitor_refresh_after_a_present() {
+        let start = at(0);
+        let mut scheduler = on_demand();
+        let refresh = Duration::from_micros(6_944); // 144 Hz
+        scheduler.set_not_before(Some(start + refresh));
+        scheduler.request();
+        // At the present instant the request is held; it is not consumed.
+        assert_eq!(
+            scheduler.next(start, None),
+            NextFrame::WaitUntil(start + refresh)
+        );
+        // At the deadline it draws exactly once.
+        assert_eq!(scheduler.next(start + refresh, None), NextFrame::Draw);
+        assert_eq!(scheduler.next(start + refresh, None), NextFrame::Wait);
+
+        // A request that arrives after the deadline draws immediately.
+        scheduler.begin_frame();
+        scheduler.request();
+        assert_eq!(
+            scheduler.next(start + refresh + Duration::from_millis(1), None),
+            NextFrame::Draw
+        );
     }
 
     #[test]

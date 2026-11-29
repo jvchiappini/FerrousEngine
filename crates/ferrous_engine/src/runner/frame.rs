@@ -708,6 +708,27 @@ impl<A: FerrousApp + 'static> Runner<A> {
                 }
             }
 
+            // Display-rate pacing: an on-demand app may not start another
+            // frame before the monitor's next refresh after this present.
+            // Without it an animating app can render several frames per
+            // present, queue them, and show a 90 ms fade over ~140 ms. The
+            // period comes from the monitor, so this is the display rate, not
+            // a fixed frame cap.
+            if self.config.visible {
+                let period = window
+                    .current_monitor()
+                    .and_then(|monitor| monitor.refresh_rate_millihertz())
+                    .filter(|millihertz| *millihertz > 0)
+                    .map(|millihertz| {
+                        std::time::Duration::from_secs_f64(1000.0 / f64::from(millihertz))
+                    })
+                    .unwrap_or_else(|| std::time::Duration::from_secs_f64(1.0 / 60.0));
+                // Cadence from the frame start, not from the moment the
+                // render finished: render time would otherwise add to every
+                // period and drop a 144 Hz app to ~132 fps.
+                self.redraw.set_not_before(Some(frame_start + period));
+            }
+
             // Prompt 18 P1: whatever the app asked for during this frame.
             if redraw_request {
                 self.redraw.request();

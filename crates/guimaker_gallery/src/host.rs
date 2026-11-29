@@ -177,6 +177,10 @@ pub struct GuiHost<A: GuiApp> {
     /// When the last user gesture that can open an overlay arrived, so the
     /// time-to-first-frame is measured from the input, not from the open.
     last_input_at: Option<std::time::Instant>,
+    /// Wall-clock epoch for animation progress. Prompt 15 Phase 9D: transitions
+    /// must advance from elapsed `Instant` time, never from a frame count or a
+    /// queued update's timestamp, or a 90 ms fade can present over ~140 ms.
+    started: std::time::Instant,
 }
 
 /// One popup the host opened for a popup-hosted overlay.
@@ -256,6 +260,7 @@ impl<A: GuiApp> GuiHost<A> {
             popups: Vec::new(),
             popup_opens: 0,
             last_input_at: None,
+            started: std::time::Instant::now(),
         }
     }
 
@@ -619,7 +624,13 @@ impl<A: GuiApp> FerrousApp for GuiHost<A> {
         self.apply_work_area(ctx);
         self.apply_theme();
 
-        let now_ms = self.app.time_ms().unwrap_or(ctx.time.elapsed * 1000.0);
+        // Elapsed wall time from an `Instant`, not a frame count or a value
+        // captured before a queued update. A transition's progress and its
+        // 1.0 end are therefore the same clock the OS uses.
+        let now_ms = self
+            .app
+            .time_ms()
+            .unwrap_or_else(|| self.started.elapsed().as_secs_f64() * 1000.0);
         let _ = self.ui.set_time_ms(now_ms);
 
         let view = self.app.view();
@@ -633,6 +644,11 @@ impl<A: GuiApp> FerrousApp for GuiHost<A> {
         self.sync_popups(ctx);
         self.push_frame_messages();
 
+        // Animations paint at the display refresh: ask for the next frame
+        // immediately while one is in flight and let FIFO pace it. The progress
+        // above comes from elapsed `Instant` time, and the loop stops as soon
+        // as progress reaches 1.0 (no trailing frames). A caret blink or a
+        // scheduled wake uses its own deadline; an idle frame asks for nothing.
         if self.ui.animating() {
             ctx.request_redraw();
         } else if let Some(next_ms) = self.ui.next_wake_ms(now_ms) {

@@ -568,9 +568,7 @@ impl<Msg: Clone> Ui<Msg> {
     /// glide or a focus ring completes.
     #[must_use]
     pub fn animating(&self) -> bool {
-        self.visuals.any_animating(self.input.now_ms)
-            || self.input.scroll.is_moving()
-            || self.ring_animating
+        self.visuals.any_animating(self.input.now_ms) || self.ring_animating
     }
 
     /// A stable fingerprint of the painted subtree rooted at `node`.
@@ -1395,6 +1393,122 @@ mod state_tests {
             )
     }
 
+    fn button_view() -> Element<()> {
+        Element::column()
+            .width(SizeSpec::Fill)
+            .height(SizeSpec::Fill)
+            .pad(Spacing::S10)
+            .child(
+                Element::row()
+                    .key("target")
+                    .child(crate::components::button(
+                        "Bench button",
+                        crate::components::ButtonVariant::Secondary,
+                        (),
+                    )),
+            )
+    }
+
+    fn bench_view() -> Element<crate::recipe::StartMsg> {
+        use crate::components::{button, ButtonVariant};
+        use crate::recipe::{start_screen, StartMsg};
+        let bottom = Element::column()
+            .width(SizeSpec::Fill)
+            .height(SizeSpec::Fill)
+            .justify(Justify::End)
+            .align(Align::Stretch)
+            .pad(Spacing::S10)
+            .child(
+                Element::row()
+                    .key("bench_strip")
+                    .gap(Spacing::S5)
+                    .align(Align::Center)
+                    .child(
+                        button("Bench button", ButtonVariant::Secondary, StartMsg::Browse)
+                            .key("bench_button"),
+                    ),
+            );
+        Element::stack()
+            .key("bench_root")
+            .width(SizeSpec::Fill)
+            .height(SizeSpec::Fill)
+            .child(start_screen(42_120_000.0))
+            .child(bottom)
+    }
+
+    #[test]
+    fn the_bench_button_fade_stays_one_fast_transition_over_the_start_screen() {
+        use crate::recipe::StartMsg;
+        let theme = Theme::dark();
+        let view = bench_view();
+        let mut ui: Ui<StartMsg> = Ui::new(theme);
+        ui.set_viewport(Size::new(1280.0, 800.0), 1.0);
+        let mut frame = Frame::new();
+        let mut text = MetricsTextSystem::new();
+        ui.paint(&view, &mut frame, &mut text);
+        assert!(!ui.animating());
+
+        let id = ui.tree().find_key("bench_button").expect("bench_button");
+        let rect = ui.layout().rect(id);
+        let point = Vec2::new(rect.x + rect.width * 0.5, rect.y + rect.height * 0.5);
+        ui.push_event(InputEvent::PointerMoved { position: point });
+
+        let step = 1000.0 / 144.0;
+        let mut animating_frames = 0;
+        let mut index = 1;
+        loop {
+            ui.set_time_ms(f64::from(index) * step);
+            ui.paint(&view, &mut frame, &mut text);
+            if !ui.animating() {
+                break;
+            }
+            animating_frames += 1;
+            index += 1;
+            assert!(index < 100, "the bench button fade never settled");
+        }
+        assert!(
+            (12..=14).contains(&animating_frames),
+            "the bench button over the start screen must be 13 frames at 144 Hz, \
+             not {animating_frames}"
+        );
+    }
+
+    #[test]
+    fn a_secondary_button_hover_fade_is_one_fast_transition() {
+        let theme = Theme::dark();
+        let view = button_view();
+        let mut ui: Ui<()> = Ui::new(theme);
+        ui.set_viewport(Size::new(400.0, 120.0), 1.0);
+        let mut frame = Frame::new();
+        let mut text = MetricsTextSystem::new();
+        ui.paint(&view, &mut frame, &mut text);
+        assert!(!ui.animating());
+
+        let id = ui.tree().find_key("target").expect("target");
+        let rect = ui.layout().rect(id);
+        let point = Vec2::new(rect.x + 8.0, rect.y + rect.height * 0.5);
+        ui.push_event(InputEvent::PointerMoved { position: point });
+
+        let step = 1000.0 / 144.0;
+        let mut animating_frames = 0;
+        let mut index = 1;
+        loop {
+            ui.set_time_ms(f64::from(index) * step);
+            ui.paint(&view, &mut frame, &mut text);
+            if !ui.animating() {
+                break;
+            }
+            animating_frames += 1;
+            index += 1;
+            assert!(index < 100, "the button fade never settled");
+        }
+        assert!(
+            (12..=14).contains(&animating_frames),
+            "the secondary button's 90 ms fade must be 13 frames at 144 Hz, \
+             not {animating_frames}"
+        );
+    }
+
     #[test]
     fn hover_animates_between_theme_roles_on_the_injected_clock() {
         let theme = Theme::dark();
@@ -1439,6 +1553,78 @@ mod state_tests {
         ui.set_time_ms(500.0);
         ui.paint(&view, &mut frame, &mut text);
         assert!(!ui.animating(), "the fade finished");
+    }
+
+    /// A button hover is one frame per real visual change because the host
+    /// paints only while [`Ui::animating`] is true. The count therefore scales
+    /// with the panel refresh: the 90 ms fade is ~6 frames at 60 Hz and ~13 at
+    /// 144 Hz. The test rejects the old "keep repainting after the fade" bug
+    /// at both rates and proves no extra frame is requested.
+    #[test]
+    fn a_hover_fade_paints_one_frame_per_visual_change_and_stops() {
+        for (hz, expected) in [(60.0_f64, 6_usize), (144.0, 13)] {
+            let theme = Theme::dark();
+            let view = hover_view();
+            let mut ui: Ui<()> = Ui::new(theme);
+            ui.set_viewport(Size::new(400.0, 120.0), 1.0);
+            let mut frame = Frame::new();
+            let mut text = MetricsTextSystem::new();
+            ui.paint(&view, &mut frame, &mut text);
+            assert!(!ui.animating());
+
+            let id = ui.tree().find_key("target").expect("target");
+            let rect = ui.layout().rect(id);
+            let point = Vec2::new(rect.x + 8.0, rect.y + rect.height * 0.5);
+            ui.push_event(InputEvent::PointerMoved { position: point });
+
+            // The hover state is applied by the first paint after the event,
+            // so step once before counting (the host does the same: the event
+            // asks for a frame, that frame starts the fade).
+            let step = 1000.0 / hz;
+            let mut animating_frames = 0;
+            let mut first_animating_ms = 0.0;
+            let mut last_animating_ms = 0.0;
+            let mut index = 1;
+            loop {
+                let now_ms = f64::from(index) * step;
+                ui.set_time_ms(now_ms);
+                ui.paint(&view, &mut frame, &mut text);
+                if !ui.animating() {
+                    break;
+                }
+                if animating_frames == 0 {
+                    first_animating_ms = now_ms;
+                }
+                last_animating_ms = now_ms;
+                animating_frames += 1;
+                index += 1;
+                assert!(index < 100, "the fade never settled at {hz} Hz");
+            }
+            // Present about ceil(duration x refresh) frames: 6 at 60 Hz and 13
+            // at 144 Hz, plus the hover frame that starts the fade.
+            assert_eq!(
+                animating_frames, expected,
+                "the 90 ms fade at {hz} Hz must be {expected} frames, \
+                 one per visual change"
+            );
+            assert_eq!(
+                animating_frames + 1,
+                {
+                    // A small positive whole number (13 at 144 Hz).
+                    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                    let changes = (90.0 * hz / 1000.0).ceil() as usize;
+                    changes + 1
+                },
+                "presents are ceil(duration x refresh) + 1 at {hz} Hz"
+            );
+            // The fade ends within one frame of 90 ms of elapsed wall time.
+            let fade_ms = last_animating_ms - first_animating_ms;
+            assert!(
+                (90.0 - step..=90.0 + step).contains(&(fade_ms + step)),
+                "the fade must end within one {hz} Hz frame of 90 ms, \
+                 not {fade_ms:+} ms"
+            );
+        }
     }
 
     #[test]

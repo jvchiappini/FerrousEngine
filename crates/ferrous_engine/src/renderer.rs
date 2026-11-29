@@ -149,6 +149,7 @@ impl Renderer {
         RendererBuilder::new()
     }
 
+    #[cfg(any(feature = "render-3d", not(feature = "flat2d")))]
     fn generate_id(&mut self) -> NodeId {
         let id = NodeId(self.next_id);
         self.next_id += 1;

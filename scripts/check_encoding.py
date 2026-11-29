@@ -147,14 +147,39 @@ def worktree_problems(
     return findings
 
 
+# Generated measurement artefacts are not source: PresentMon writes its CSVs
+# with a BOM and CRLF, and the harness writes JSON with the platform newline.
+# They are intentionally excluded from the source encoding guard.
+EXCLUDED_PREFIXES = ("bench/guimaker_compare/results/",)
+
+
+def _is_excluded(path: str) -> bool:
+    return any(path.startswith(prefix) for prefix in EXCLUDED_PREFIXES)
+
+
 def collect_problems(root: Path) -> dict[str, list[str]]:
     """Every encoding finding in the repository."""
-    changed = set(
-        list_paths(root, "diff", "--name-only", "--diff-filter=ACMRT", "-z")
-    )
-    untracked = list_paths(root, "ls-files", "--others", "--exclude-standard", "-z")
+    changed = {
+        path
+        for path in list_paths(
+            root, "diff", "--name-only", "--diff-filter=ACMRT", "-z"
+        )
+        if not _is_excluded(path)
+    }
+    untracked = [
+        path
+        for path in list_paths(
+            root, "ls-files", "--others", "--exclude-standard", "-z"
+        )
+        if not _is_excluded(path)
+    ]
     findings = index_problems(
-        root, [path for path in index_text_paths(root) if path not in changed]
+        root,
+        [
+            path
+            for path in index_text_paths(root)
+            if path not in changed and not _is_excluded(path)
+        ],
     )
     for path, problems in worktree_problems(
         root, sorted(changed - set(untracked)), check_cr=False
