@@ -16,8 +16,9 @@ carry does not.
 | G-0011 | Main-window backend default (Vulkan vs DX12) | accepted |
 | G-0012 | Flat2D Windows backend and DX12 compiler | superseded by G-0013 |
 | G-0013 | One default backend per OS, chosen by measurement | proposed |
+| G-0014 | The 90 ms state transitions are part of the design | accepted |
 
-Next expected: G-0014.
+Next expected: G-0015.
 
 Rules:
 

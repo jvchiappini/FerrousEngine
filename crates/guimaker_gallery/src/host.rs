@@ -1042,7 +1042,7 @@ mod tests {
 
     /// Ten typed characters ask for ten frames: the press and its text ask
     /// for one, the release for none (prompt 15 Phase 9D Part B: typing
-    /// presented 200 frames against 119 for iced and ImGui).
+    /// presented 200 frames against 119 for iced and `ImGui`).
     #[test]
     fn ten_typed_characters_ask_for_ten_frames() {
         let mut host = GuiHost::new(Hoverable);

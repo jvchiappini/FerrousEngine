@@ -1,0 +1,31 @@
+[package]
+name = "guimaker_designer"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "GUIMaker visual designer: palette, canvas, inspector, live preview and GUIMaker builder codegen."
+license = "Apache-2.0"
+repository = "https://github.com/jvchiappini/FerrousEngine"
+
+[features]
+# The window (a `FerrousApp` through the gallery host). Off by default so the
+# model, codegen and tests build without the renderer.
+window = ["dep:guimaker_gallery", "dep:ferrous_engine"]
+
+[dependencies]
+guimaker = { path = "../guimaker" }
+guimaker_gallery = { path = "../guimaker_gallery", optional = true, default-features = false, features = ["flat2d", "png"] }
+ferrous_engine = { path = "../ferrous_engine", optional = true, default-features = false }
+
+[[bin]]
+name = "guimaker_designer"
+path = "src/main.rs"
+required-features = ["window"]
+
+[[example]]
+name = "gen"
+path = "examples/gen.rs"
+
+[[example]]
+name = "generated_views"
+path = "examples/generated_views.rs"

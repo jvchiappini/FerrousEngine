@@ -21,6 +21,7 @@ members = [
     "crates/guimaker",
     "crates/guimaker_ferrous",
     "crates/guimaker_gallery",
+    "crates/guimaker_designer",
 ]
 resolver = "2"
 
