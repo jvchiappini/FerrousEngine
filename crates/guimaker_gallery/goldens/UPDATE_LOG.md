@@ -364,3 +364,9 @@ Every rewrite records its reason here.
 - 1795563555 `toasts-dark-1280x800-1.5.png`: phase 9 recipes
 - 1796048667 `callout-light-1280x800-1.5.png`: callout header stretches its icon and title so they share both edges (near-miss alignment lint, T-GUI-0002)
 - 1796048668 `callout-dark-1280x800-1.5.png`: callout header stretches its icon and title so they share both edges (near-miss alignment lint, T-GUI-0002)
+- 1796049716 `layer-stack-light-1280x800-1.5.png`: a later stack layer opens a paint layer: the base layer's text no longer draws over the menu (the old golden recorded that bug, T-GUI-0002)
+- 1796049717 `layer-stack-dark-1280x800-1.5.png`: a later stack layer opens a paint layer: the base layer's text no longer draws over the menu (the old golden recorded that bug, T-GUI-0002)
+- 1796049855 `menu-light-1280x800-1.5.png`: an in-window anchored overlay opens a paint layer, so its shadow and surface compose above the text behind it (T-GUI-0002)
+- 1796049923 `menu-dark-1280x800-1.5.png`: an in-window anchored overlay opens a paint layer, so its shadow and surface compose above the text behind it (T-GUI-0002)
+- 1796049992 `dialog-light-1280x800-1.5.png`: a later stack layer opens a paint layer: the text behind the dialog is now dimmed by the scrim instead of drawing over it (T-GUI-0002)
+- 1796050081 `dialog-dark-1280x800-1.5.png`: a later stack layer opens a paint layer: the text behind the dialog is now dimmed by the scrim instead of drawing over it (T-GUI-0002)

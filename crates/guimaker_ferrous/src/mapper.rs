@@ -89,6 +89,7 @@ pub struct GuiMakerRenderer {
     opacity: f32,
     opacity_stack: Vec<f32>,
     pending_backdrop: Option<PendingBackdrop>,
+    opaque_backdrops: bool,
 }
 
 impl Default for GuiMakerRenderer {
@@ -106,6 +107,7 @@ impl GuiMakerRenderer {
             opacity: 1.0,
             opacity_stack: Vec::new(),
             pending_backdrop: None,
+            opaque_backdrops: false,
         }
     }
 
@@ -116,6 +118,24 @@ impl GuiMakerRenderer {
             textures,
             ..Self::new()
         }
+    }
+
+    /// Paints a backdrop-blur surface as a plain opaque surface instead.
+    ///
+    /// The engine's GUI blur reads the scene rendered **before** the GUI pass,
+    /// not GUI content drawn earlier in the same pass. A host whose dialogs
+    /// and sheets sit over its own GUI (an editor, a launcher) sets this, so a
+    /// card is a solid surface rather than an 80 % tint the content behind
+    /// shows through. It also skips the blur work. Off by default: a GUI over
+    /// a 3D scene keeps the frosted card.
+    pub fn set_opaque_backdrops(&mut self, opaque: bool) {
+        self.opaque_backdrops = opaque;
+    }
+
+    /// Whether backdrop-blur surfaces are painted opaque.
+    #[must_use]
+    pub fn opaque_backdrops(&self) -> bool {
+        self.opaque_backdrops
     }
 
     /// The image registry.
@@ -189,7 +209,9 @@ impl GuiMakerRenderer {
             self.encode_command(command, scale, gui, font);
         }
         if let Some(pending) = self.pending_backdrop.take() {
-            Self::emit_backdrop(gui, pending, Color::TRANSPARENT.to_linear());
+            if !self.opaque_backdrops {
+                Self::emit_backdrop(gui, pending, Color::TRANSPARENT.to_linear());
+            }
         }
     }
 
@@ -408,7 +430,7 @@ impl GuiMakerRenderer {
             }
             _ => None,
         };
-        if let Some(pending) = pending {
+        if let Some(pending) = pending.filter(|_| !self.opaque_backdrops) {
             let mut tint = self.color(color);
             tint[3] *= BACKDROP_TINT_ALPHA;
             Self::emit_backdrop(gui, pending, tint);
@@ -1162,6 +1184,46 @@ mod tests {
         close(blur.color[3], 0.80);
         close_slice(&blur.color[..3], &Color::WHITE.to_linear()[..3]);
         assert_eq!(blur.node_id, 1);
+    }
+
+    #[test]
+    fn opaque_backdrops_paint_the_owning_rect_without_a_blur() {
+        let list = display(vec![
+            DrawCommand::BackdropBlur {
+                node: NodeId(1),
+                rect: Rect::new(10.0, 20.0, 300.0, 200.0),
+                radius: 24.0,
+                radii: [8.0; 4],
+            },
+            DrawCommand::Rect {
+                node: NodeId(1),
+                rect: Rect::new(10.0, 20.0, 300.0, 200.0),
+                color: Color::WHITE,
+                radii: [8.0; 4],
+            },
+            DrawCommand::BackdropBlur {
+                node: NodeId(2),
+                rect: Rect::new(0.0, 0.0, 10.0, 10.0),
+                radius: 4.0,
+                radii: [0.0; 4],
+            },
+        ]);
+        let mut renderer = GuiMakerRenderer::new();
+        renderer.set_opaque_backdrops(true);
+        assert!(renderer.opaque_backdrops());
+        let mut batch = GuiBatch::new();
+        renderer.encode_with(
+            &list,
+            Size::new(800.0, 600.0),
+            1.0,
+            &mut batch,
+            Some(&FakeGlyphs),
+        );
+        assert_eq!(batch.quads.len(), 1, "the card only, no blur quads");
+        let card = &batch.quads[0];
+        assert_eq!(card.flags & BACKDROP_BLUR_BIT, 0);
+        close(card.color[3], 1.0);
+        assert_eq!(card.node_id, 1);
     }
 
     #[test]
