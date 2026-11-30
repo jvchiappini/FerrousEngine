@@ -803,9 +803,27 @@ impl<Msg: Clone> Ui<Msg> {
         }
         self.emit_own(id, rect, &resolved, interaction, state.focused, output);
         let child_count = self.tree.nodes[id.index()].children.len();
+        let stacked = self.tree.nodes[id.index()].kind == NodeKind::Stack;
         for index in 0..child_count {
             let child = self.tree.nodes[id.index()].children[index];
+            // A child that sits in front of earlier content (a later stack
+            // layer, or an anchored overlay) opens a layer. A backend batches
+            // text after shapes inside one layer, so without it the text of
+            // the content behind would show through the front surface.
+            // A popup-hosted overlay paints in its own window, not here.
+            let raised = ((stacked && index > 0)
+                || self.tree.nodes[child.index()].style.anchor.is_some())
+                && self.engine.overlay_host(child) != Some(crate::overlay::OverlayHost::Popup);
+            if raised {
+                output.push(DrawCommand::LayerPush {
+                    node: child,
+                    opacity: 1.0,
+                });
+            }
             self.paint_node(child, interaction, output, popups);
+            if raised {
+                output.push(DrawCommand::LayerPop { node: child });
+            }
         }
         self.emit_scrollbar(id, rect, &resolved, path_hash, output);
         if opacity < 1.0 {

@@ -201,14 +201,19 @@ pub enum DrawCommand {
         /// The owning node.
         node: NodeId,
     },
-    /// Starts an opacity layer.
+    /// Starts a layer: everything until the matching pop paints above
+    /// everything before it, text included, at `opacity`.
+    ///
+    /// Paint opens one for a translucent node, for every stack child after
+    /// the first and for an anchored overlay (opacity `1.0` for the last two),
+    /// so a backend that batches text after shapes per layer keeps the z-order.
     LayerPush {
         /// The owning node.
         node: NodeId,
         /// The layer opacity.
         opacity: f32,
     },
-    /// Ends an opacity layer.
+    /// Ends a layer.
     LayerPop {
         /// The owning node.
         node: NodeId,
