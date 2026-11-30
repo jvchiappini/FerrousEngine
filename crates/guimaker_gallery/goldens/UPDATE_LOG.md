@@ -362,3 +362,5 @@ Every rewrite records its reason here.
 - 1795563550 `command-palette-screen-dark-1280x800-1.5.png`: phase 9 recipes
 - 1795563552 `toasts-light-1280x800-1.5.png`: phase 9 recipes
 - 1795563555 `toasts-dark-1280x800-1.5.png`: phase 9 recipes
+- 1796048667 `callout-light-1280x800-1.5.png`: callout header stretches its icon and title so they share both edges (near-miss alignment lint, T-GUI-0002)
+- 1796048668 `callout-dark-1280x800-1.5.png`: callout header stretches its icon and title so they share both edges (near-miss alignment lint, T-GUI-0002)

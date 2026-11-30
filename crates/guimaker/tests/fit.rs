@@ -20,7 +20,19 @@ fn tall_form() -> Element<()> {
         form = form.child(
             form_row(
                 "Field",
-                text_field(None, "", "value", false, None, false, None, None, None, None, ()),
+                text_field(
+                    None,
+                    "",
+                    "value",
+                    false,
+                    None,
+                    false,
+                    None,
+                    None,
+                    None,
+                    None,
+                    (),
+                ),
                 Some("A hint under the label"),
                 false,
             )
@@ -52,11 +64,15 @@ fn a_dialog_taller_than_the_window_keeps_its_actions_on_screen() {
         rect.y >= 0.0 && rect.bottom() <= window.height,
         "the Save button must stay inside the window, got {rect:?}"
     );
-    let card = ui.layout().rect(ui.tree().find_key("dialog_card").expect("card"));
+    let card = ui
+        .layout()
+        .rect(ui.tree().find_key("dialog_card").expect("card"));
     assert!(card.bottom() <= window.height + 0.5, "card {card:?}");
     let findings = lint(&ui);
     assert!(
-        !findings.iter().any(|finding| finding.rule == Rule::Overflow),
+        !findings
+            .iter()
+            .any(|finding| finding.rule == Rule::Overflow),
         "{findings:#?}"
     );
 }
@@ -70,8 +86,13 @@ fn a_dialog_that_fits_keeps_its_content_height() {
         DialogSize::Sm,
     );
     let ui = paint(&view, Size::new(900.0, 800.0));
-    let card = ui.layout().rect(ui.tree().find_key("dialog_card").expect("card"));
-    assert!(card.height < 400.0, "a short dialog hugs its content: {card:?}");
+    let card = ui
+        .layout()
+        .rect(ui.tree().find_key("dialog_card").expect("card"));
+    assert!(
+        card.height < 400.0,
+        "a short dialog hugs its content: {card:?}"
+    );
     assert!(card.y > 0.0, "and is centred: {card:?}");
 }
 

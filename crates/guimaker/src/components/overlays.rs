@@ -712,9 +712,11 @@ pub fn dialog<Msg: Clone>(
     for action in actions {
         action_row = action_row.child(action.transition(Duration::Fast));
     }
-    // The body scrolls and the card clips, so a dialog taller than a short
-    // window shrinks to the window: the title and the action row stay on
-    // screen and only the body scrolls. A dialog that fits is unchanged.
+    // The body scrolls and the card may shrink below its content (a zero
+    // minimum height, not a clip, so its shadow is untouched): a dialog taller
+    // than a short window shrinks to the window, the title and the action row
+    // stay on screen and only the body scrolls. A dialog that fits is
+    // unchanged.
     let body = Element::column()
         .key("dialog_body")
         .width(SizeSpec::Fill)
@@ -735,7 +737,7 @@ pub fn dialog<Msg: Clone>(
         .border(ColorRole::Border)
         .radius(Radius::Lg)
         .elevation(ElevationLevel::E4)
-        .clip()
+        .min_height(Spacing::S0)
         .child(text::<Msg>(title).text_role(TypeRole::Heading).priority(1))
         .child(body)
         .child(action_row);
