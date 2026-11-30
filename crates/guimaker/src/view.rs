@@ -832,11 +832,12 @@ impl<Msg> Element<Msg> {
     }
 
     /// Attaches a tooltip.
+    ///
+    /// The text can be a literal or built at run time (a file's full path, a
+    /// date), so a list row can explain itself on hover.
     #[must_use]
-    pub fn tooltip(mut self, text: &'static str) -> Self {
-        self.style.tooltip = Some(Tooltip {
-            text: Arc::from(text),
-        });
+    pub fn tooltip(mut self, text: impl Into<Arc<str>>) -> Self {
+        self.style.tooltip = Some(Tooltip { text: text.into() });
         self
     }
 

@@ -21,7 +21,7 @@ use crate::components::{
     icon_box, icon_button, label_text, ButtonVariant, ControlSize, StateSpec, Status,
 };
 use crate::icons::Icon;
-use crate::style::{Align, Cursor, Justify, SizeSpec, Tone};
+use crate::style::{Align, Cursor, Justify, ScrollAxes, SizeSpec, Tone};
 use crate::text::Ellipsis;
 use crate::theme::{ColorRole, ContentWidth, Duration, ElevationLevel, Radius, Spacing, TypeRole};
 use crate::view::{text, Element};
@@ -712,6 +712,15 @@ pub fn dialog<Msg: Clone>(
     for action in actions {
         action_row = action_row.child(action.transition(Duration::Fast));
     }
+    // The body scrolls and the card clips, so a dialog taller than a short
+    // window shrinks to the window: the title and the action row stay on
+    // screen and only the body scrolls. A dialog that fits is unchanged.
+    let body = Element::column()
+        .key("dialog_body")
+        .width(SizeSpec::Fill)
+        .align(Align::Stretch)
+        .scroll_axes(ScrollAxes::Vertical)
+        .child(body);
     let card = Element::column()
         .key("dialog_card")
         .width(SizeSpec::Fill)
@@ -726,6 +735,7 @@ pub fn dialog<Msg: Clone>(
         .border(ColorRole::Border)
         .radius(Radius::Lg)
         .elevation(ElevationLevel::E4)
+        .clip()
         .child(text::<Msg>(title).text_role(TypeRole::Heading).priority(1))
         .child(body)
         .child(action_row);

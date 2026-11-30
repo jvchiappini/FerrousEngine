@@ -765,8 +765,11 @@ pub fn callout<Msg: Clone>(
     body: &str,
     actions: impl IntoIterator<Item = Element<Msg>>,
 ) -> Element<Msg> {
+    // Stretch, not centre: the icon box and the title then share their top
+    // and bottom edges. Centring a 16 px icon next to a shorter label leaves
+    // them a pixel apart, which the near-miss alignment lint reports.
     let header = Element::row()
-        .align(Align::Center)
+        .align(Align::Stretch)
         .gap(Spacing::S2)
         .child(icon_box(
             callout_icon(status),
