@@ -159,7 +159,7 @@ impl LayoutEngine {
     #[must_use]
     pub fn new() -> Self {
         Self {
-            taffy: TaffyTree::new(),
+            taffy: unrounded_tree(),
             root: None,
             entries: Vec::new(),
             hashes: Vec::new(),
@@ -488,6 +488,7 @@ impl LayoutEngine {
         };
         self.root = Some(taffy_root);
         let shape_call_count = &mut counters.measure_calls;
+        let scale = self.scale;
         let _ = self.taffy.compute_layout_with_measure(
             taffy_root,
             available,
@@ -533,9 +534,13 @@ impl LayoutEngine {
                     *shape_call_count += 1;
                 }
                 let shape = shapes[node_id.index()].as_ref().expect("just shaped");
+                // A text box is rounded **up** to the physical pixel grid, so
+                // the edge snap after layout can never cut into the glyphs.
                 TSize {
-                    width: known.width.unwrap_or(shape.width),
-                    height: shape.height,
+                    width: known
+                        .width
+                        .unwrap_or_else(|| ceil_to_grid(shape.width, scale)),
+                    height: ceil_to_grid(shape.height, scale),
                 }
             },
         );
@@ -544,7 +549,7 @@ impl LayoutEngine {
     }
 
     fn rebuild(&mut self, nodes: usize) {
-        self.taffy = TaffyTree::new();
+        self.taffy = unrounded_tree();
         self.root = None;
         self.entries.clear();
         self.entries.resize(nodes, None);
@@ -918,6 +923,28 @@ impl LayoutEngine {
         self.stats.damage_rects = self.damage.len();
         self.first_frame = false;
     }
+}
+
+/// `value` rounded up to the next physical pixel at `scale`.
+fn ceil_to_grid(value: f32, scale: f32) -> f32 {
+    if !scale.is_finite() || scale <= 0.0 {
+        return value;
+    }
+    // A hair of tolerance keeps an exact width from rounding up a pixel.
+    ((value * scale) - 1e-3).ceil().max(0.0) / scale
+}
+
+/// A taffy tree that keeps fractional positions.
+///
+/// Taffy rounds every box to whole **logical** pixels by default; the engine
+/// then snaps to the **physical** grid of the host scale. At a fractional
+/// scale (1.25, 1.5) the two roundings disagree and a hugging child could
+/// end up to two physical pixels outside its parent. Only the physical snap
+/// in `collect` runs.
+fn unrounded_tree() -> TaffyTree<NodeId> {
+    let mut tree = TaffyTree::new();
+    tree.disable_rounding();
+    tree
 }
 
 /// The counters one layout pass reports.

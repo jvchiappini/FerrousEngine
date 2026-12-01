@@ -1,61 +1,61 @@
 column start rect=0.0,0.0,1280.0,800.0 pad=32.0/32.0/32.0/32.0 gap=24.0 bg=role text=body
   row start/header rect=32.0,32.0,1216.0,36.0 gap=12.0 text=body
-    column start/header/brand rect=32.0,32.0,152.0,36.0 gap=4.0 text=body
+    column start/header/brand rect=32.0,32.0,152.7,36.0 gap=4.0 text=body
       text start/header/brand/title rect=32.0,32.0,59.3,18.0 text=display text="Motioner"
-      text start/header/brand/#1 rect=32.0,54.0,152.0,14.0 text=caption text="Code-driven motion graphics"
-    row start/header/header_actions rect=1127.3,35.3,120.7,30.0 gap=4.0 text=body
-      text start/header/header_actions/#0 rect=1127.3,35.3,66.0,30.0 pad=8.0/12.0/8.0/12.0 radius=sm text=label text="Settings"
-      text start/header/header_actions/#1 rect=1197.3,35.3,51.3,30.0 pad=8.0/12.0/8.0/12.0 radius=sm text=label text="Docs"
+      text start/header/brand/#1 rect=32.0,54.0,152.7,14.0 text=caption text="Code-driven motion graphics"
+    row start/header/header_actions rect=1126.7,35.3,121.3,30.0 gap=4.0 text=body
+      text start/header/header_actions/#0 rect=1126.7,35.3,66.7,30.0 pad=8.0/12.0/8.0/12.0 radius=sm text=label text="Settings"
+      text start/header/header_actions/#1 rect=1197.3,35.3,50.7,30.0 pad=8.0/12.0/8.0/12.0 radius=sm text=label text="Docs"
   divider start/#1 rect=32.0,92.0,1216.0,1.3 text=body
   row start/body rect=32.0,117.3,1216.0,612.7 gap=32.0 text=body
     row start/body/#0 rect=32.0,117.3,651.3,613.3 text=body
       column start/body/#0/recent rect=32.0,117.3,651.3,360.0 gap=12.0 text=body
         text start/body/#0/recent/#0 rect=32.0,117.3,651.3,20.0 text=heading text="Recent projects"
         row start/body/#0/recent/#0000000000000000 rect=32.0,149.3,651.3,56.0 pad=12.0/12.0/12.0/12.0 gap=12.0 bg=role radius=md border=hairline text=body
-          column start/body/#0/recent/#0000000000000000/#0 rect=44.0,161.3,585.3,32.0 gap=4.0 text=body
+          column start/body/#0/recent/#0000000000000000/#0 rect=44.0,161.3,584.7,32.0 gap=4.0 text=body
             text start/body/#0/recent/#0000000000000000/#0/#0 rect=44.0,161.3,47.3,14.0 text=label text="Project 0"
-            text start/body/#0/recent/#0000000000000000/#0/#1 rect=44.0,179.3,78.0,14.0 text=caption text="Edited recently"
-          text start/body/#0/recent/#0000000000000000/#1 rect=641.3,170.7,30.0,14.0 text=caption text="11:42"
+            text start/body/#0/recent/#0000000000000000/#0/#1 rect=44.0,179.3,78.7,14.0 text=caption text="Edited recently"
+          text start/body/#0/recent/#0000000000000000/#1 rect=640.7,170.7,30.7,14.0 text=caption text="11:42"
         row start/body/#0/recent/#0000000000000001 rect=32.0,217.3,651.3,56.0 pad=12.0/12.0/12.0/12.0 gap=12.0 bg=role radius=md border=hairline text=body
-          column start/body/#0/recent/#0000000000000001/#0 rect=44.0,229.3,585.3,32.0 gap=4.0 text=body
-            text start/body/#0/recent/#0000000000000001/#0/#0 rect=44.0,229.3,44.0,14.0 text=label text="Project 1"
-            text start/body/#0/recent/#0000000000000001/#0/#1 rect=44.0,247.3,78.0,14.0 text=caption text="Edited recently"
-          text start/body/#0/recent/#0000000000000001/#1 rect=641.3,238.7,30.0,14.0 text=caption text="11:42"
+          column start/body/#0/recent/#0000000000000001/#0 rect=44.0,229.3,584.7,32.0 gap=4.0 text=body
+            text start/body/#0/recent/#0000000000000001/#0/#0 rect=44.0,229.3,44.7,14.0 text=label text="Project 1"
+            text start/body/#0/recent/#0000000000000001/#0/#1 rect=44.0,247.3,78.7,14.0 text=caption text="Edited recently"
+          text start/body/#0/recent/#0000000000000001/#1 rect=640.7,238.7,30.7,14.0 text=caption text="11:42"
         row start/body/#0/recent/#0000000000000002 rect=32.0,285.3,651.3,56.0 pad=12.0/12.0/12.0/12.0 gap=12.0 bg=role radius=md border=hairline text=body
-          column start/body/#0/recent/#0000000000000002/#0 rect=44.0,297.3,585.3,32.0 gap=4.0 text=body
-            text start/body/#0/recent/#0000000000000002/#0/#0 rect=44.0,297.3,47.3,14.0 text=label text="Project 2"
-            text start/body/#0/recent/#0000000000000002/#0/#1 rect=44.0,315.3,78.0,14.0 text=caption text="Edited recently"
-          text start/body/#0/recent/#0000000000000002/#1 rect=641.3,306.7,30.0,14.0 text=caption text="11:42"
+          column start/body/#0/recent/#0000000000000002/#0 rect=44.0,297.3,584.7,32.0 gap=4.0 text=body
+            text start/body/#0/recent/#0000000000000002/#0/#0 rect=44.0,297.3,46.7,14.0 text=label text="Project 2"
+            text start/body/#0/recent/#0000000000000002/#0/#1 rect=44.0,315.3,78.7,14.0 text=caption text="Edited recently"
+          text start/body/#0/recent/#0000000000000002/#1 rect=640.7,306.7,30.7,14.0 text=caption text="11:42"
         row start/body/#0/recent/#0000000000000003 rect=32.0,353.3,651.3,56.0 pad=12.0/12.0/12.0/12.0 gap=12.0 bg=role radius=md border=hairline text=body
-          column start/body/#0/recent/#0000000000000003/#0 rect=44.0,365.3,585.3,32.0 gap=4.0 text=body
-            text start/body/#0/recent/#0000000000000003/#0/#0 rect=44.0,365.3,47.3,14.0 text=label text="Project 3"
-            text start/body/#0/recent/#0000000000000003/#0/#1 rect=44.0,383.3,78.0,14.0 text=caption text="Edited recently"
-          text start/body/#0/recent/#0000000000000003/#1 rect=641.3,374.7,30.0,14.0 text=caption text="11:42"
+          column start/body/#0/recent/#0000000000000003/#0 rect=44.0,365.3,584.7,32.0 gap=4.0 text=body
+            text start/body/#0/recent/#0000000000000003/#0/#0 rect=44.0,365.3,46.7,14.0 text=label text="Project 3"
+            text start/body/#0/recent/#0000000000000003/#0/#1 rect=44.0,383.3,78.7,14.0 text=caption text="Edited recently"
+          text start/body/#0/recent/#0000000000000003/#1 rect=640.7,374.7,30.7,14.0 text=caption text="11:42"
         row start/body/#0/recent/#0000000000000004 rect=32.0,421.3,651.3,56.0 pad=12.0/12.0/12.0/12.0 gap=12.0 bg=role radius=md border=hairline text=body
-          column start/body/#0/recent/#0000000000000004/#0 rect=44.0,433.3,585.3,32.0 gap=4.0 text=body
+          column start/body/#0/recent/#0000000000000004/#0 rect=44.0,433.3,584.7,32.0 gap=4.0 text=body
             text start/body/#0/recent/#0000000000000004/#0/#0 rect=44.0,433.3,47.3,14.0 text=label text="Project 4"
-            text start/body/#0/recent/#0000000000000004/#0/#1 rect=44.0,451.3,78.0,14.0 text=caption text="Edited recently"
-          text start/body/#0/recent/#0000000000000004/#1 rect=641.3,442.7,30.0,14.0 text=caption text="11:42"
+            text start/body/#0/recent/#0000000000000004/#0/#1 rect=44.0,451.3,78.7,14.0 text=caption text="Edited recently"
+          text start/body/#0/recent/#0000000000000004/#1 rect=640.7,442.7,30.7,14.0 text=caption text="11:42"
     row start/body/#1 rect=715.3,117.3,532.7,613.3 text=body
       column start/body/#1/new_project rect=715.3,117.3,532.7,402.0 gap=16.0 text=body
         text start/body/#1/new_project/#0 rect=715.3,117.3,532.7,20.0 text=heading text="New project"
         text start/body/#1/new_project/#1 rect=715.3,153.3,532.7,16.0 text=body text="Start with a prompt, an example, or an e…"
         column start/body/#1/new_project/#2 rect=715.3,185.3,532.7,58.0 gap=4.0 text=body
-          text start/body/#1/new_project/#2/#0 rect=715.3,185.3,31.3,14.0 text=caption text="Name"
+          text start/body/#1/new_project/#2/#0 rect=715.3,185.3,30.7,14.0 text=caption text="Name"
           row start/body/#1/new_project/#2/#1 rect=715.3,203.3,532.7,40.0 pad=12.0/12.0/12.0/12.0 bg=role radius=sm border=hairline text=body
-            text start/body/#1/new_project/#2/#1/#0 rect=727.3,215.3,44.0,16.0 text=body text="Untitled"
+            text start/body/#1/new_project/#2/#1/#0 rect=727.3,215.3,44.7,16.0 text=body text="Untitled"
         column start/body/#1/new_project/#3 rect=715.3,259.3,532.7,58.0 gap=4.0 text=body
-          text start/body/#1/new_project/#3/#0 rect=715.3,259.3,22.0,14.0 text=caption text="Size"
+          text start/body/#1/new_project/#3/#0 rect=715.3,259.3,22.7,14.0 text=caption text="Size"
           row start/body/#1/new_project/#3/#1 rect=715.3,277.3,532.7,40.0 pad=12.0/12.0/12.0/12.0 bg=role radius=sm border=hairline text=body
             text start/body/#1/new_project/#3/#1/#0 rect=727.3,289.3,68.0,16.0 text=body text="1920 x 1080"
         column start/body/#1/new_project/#4 rect=715.3,333.3,532.7,58.0 gap=4.0 text=body
-          text start/body/#1/new_project/#4/#0 rect=715.3,333.3,56.0,14.0 text=caption text="Frame rate"
+          text start/body/#1/new_project/#4/#0 rect=715.3,333.3,56.7,14.0 text=caption text="Frame rate"
           row start/body/#1/new_project/#4/#1 rect=715.3,351.3,532.7,40.0 pad=12.0/12.0/12.0/12.0 bg=role radius=sm border=hairline text=body
-            text start/body/#1/new_project/#4/#1/#0 rect=727.3,363.3,37.3,16.0 text=body text="60 fps"
+            text start/body/#1/new_project/#4/#1/#0 rect=727.3,363.3,36.7,16.0 text=body text="60 fps"
         column start/body/#1/new_project/#5 rect=715.3,407.3,532.7,58.0 gap=4.0 text=body
           text start/body/#1/new_project/#5/#0 rect=715.3,407.3,36.0,14.0 text=caption text="Engine"
           row start/body/#1/new_project/#5/#1 rect=715.3,425.3,532.7,40.0 pad=12.0/12.0/12.0/12.0 bg=role radius=sm border=hairline text=body
-            text start/body/#1/new_project/#5/#1/#0 rect=727.3,437.3,83.3,16.0 text=body text="FerrousEngine"
+            text start/body/#1/new_project/#5/#1/#0 rect=727.3,437.3,82.7,16.0 text=body text="FerrousEngine"
         row start/body/#1/new_project/new_project_actions rect=715.3,481.3,532.7,38.0 gap=8.0 text=body
           text start/body/#1/new_project/new_project_actions/create rect=715.3,481.3,59.3,38.0 pad=12.0/12.0/12.0/12.0 bg=role radius=sm text=label text="Create"
           text start/body/#1/new_project/new_project_actions/browse rect=782.7,481.3,72.7,38.0 pad=12.0/12.0/12.0/12.0 bg=role radius=sm border=hairline text=label text="Browse…"
