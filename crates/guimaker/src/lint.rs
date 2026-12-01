@@ -1178,10 +1178,16 @@ fn check_empty_container<Msg>(ctx: &Ctx<'_, Msg>, findings: &mut Vec<Finding>) {
             || ctx.resolved(node.id).is_some_and(|style| {
                 matches!(
                     style.width,
-                    SizeSpec::Token(_) | SizeSpec::Px(_) | SizeSpec::Fraction(_)
+                    SizeSpec::Token(_)
+                        | SizeSpec::Px(_)
+                        | SizeSpec::Resized(_)
+                        | SizeSpec::Fraction(_)
                 ) || matches!(
                     style.height,
-                    SizeSpec::Token(_) | SizeSpec::Px(_) | SizeSpec::Fraction(_)
+                    SizeSpec::Token(_)
+                        | SizeSpec::Px(_)
+                        | SizeSpec::Resized(_)
+                        | SizeSpec::Fraction(_)
                 )
             })
         {

@@ -56,6 +56,8 @@ pub enum Cause {
     Viewport,
     /// A fluid size won: `clamp(min, fraction * container, max)`.
     Fluid(f32),
+    /// The user's own size, set by dragging a splitter.
+    Resized(f32),
 }
 
 impl Cause {
@@ -74,6 +76,7 @@ impl Cause {
             Self::Fluid(fraction) => {
                 format!("a fluid {:.0}% of the container, clamped", fraction * 100.0)
             }
+            Self::Resized(value) => format!("the user's {value:.0} px (a dragged splitter)"),
         }
     }
 }
@@ -1159,7 +1162,7 @@ fn dimension(spec: SizeSpec, fill: bool) -> Dimension {
         }
         SizeSpec::Fraction(value) => Dimension::Percent(value.clamp(0.0, 1.0)),
         SizeSpec::Token(spacing) => Dimension::Length(spacing.px()),
-        SizeSpec::Px(value) => Dimension::Length(value),
+        SizeSpec::Px(value) | SizeSpec::Resized(value) => Dimension::Length(value),
     }
 }
 
@@ -1189,6 +1192,7 @@ fn infer_causes<Msg>(node: &crate::view::Node<Msg>, style: Option<&ResolvedStyle
         match style.width {
             SizeSpec::Token(spacing) => Some(Cause::Token(spacing)),
             SizeSpec::Px(_) | SizeSpec::Auto | SizeSpec::Fluid(_) => None,
+            SizeSpec::Resized(value) => Some(Cause::Resized(value)),
             SizeSpec::Hug => Some(Cause::Content),
             SizeSpec::Fill => Some(Cause::Grow),
             SizeSpec::Fraction(value) => Some(Cause::Fraction(value)),
@@ -1202,6 +1206,7 @@ fn infer_causes<Msg>(node: &crate::view::Node<Msg>, style: Option<&ResolvedStyle
         match style.height {
             SizeSpec::Token(spacing) => Some(Cause::Token(spacing)),
             SizeSpec::Px(_) | SizeSpec::Auto | SizeSpec::Fluid(_) => None,
+            SizeSpec::Resized(value) => Some(Cause::Resized(value)),
             SizeSpec::Hug => Some(Cause::Content),
             SizeSpec::Fill => Some(Cause::Grow),
             SizeSpec::Fraction(value) => Some(Cause::Fraction(value)),

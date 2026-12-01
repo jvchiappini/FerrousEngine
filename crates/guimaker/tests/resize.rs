@@ -63,3 +63,30 @@ fn shrinking_the_window_matches_a_fresh_layout() {
         fresh(&view, small)
     );
 }
+
+#[test]
+fn a_user_resized_panel_lays_out_like_pixels_and_is_not_a_lint_finding() {
+    let view: Element<()> = Element::row()
+        .bg(ColorRole::Surface)
+        .child(
+            Element::column()
+                .key("sidebar")
+                .width(SizeSpec::Resized(260.0))
+                .bg(ColorRole::SurfaceRaised),
+        )
+        .child(Element::column().grow().bg(ColorRole::SurfaceRaised));
+    let mut ui: Ui<()> = Ui::new(Theme::dark());
+    ui.set_viewport(Size::new(1280.0, 800.0), 1.0);
+    let _ = commands(&mut ui, &view);
+    let sidebar = ui.tree().find_key("sidebar").expect("sidebar");
+    assert!((ui.layout().rect(sidebar).width - 260.0).abs() < f32::EPSILON);
+    let findings = guimaker::lint::lint(&ui);
+    assert!(
+        findings
+            .iter()
+            .all(|finding| finding.rule != guimaker::lint::Rule::PxEscapeHatch),
+        "{findings:?}"
+    );
+    let explained = ui.explain("sidebar").expect("explained");
+    assert!(explained.contains("dragged splitter"), "{explained}");
+}

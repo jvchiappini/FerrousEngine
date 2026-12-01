@@ -207,6 +207,13 @@ pub enum SizeSpec {
     Fluid(Fluid),
     /// The explicit pixel escape hatch; the design lint reports it.
     Px(f32),
+    /// A size, in logical pixels, that the user chose by dragging a splitter
+    /// (a resizable sidebar, inspector or timeline).
+    ///
+    /// It lays out exactly like [`Self::Px`], but it is the user's value, not
+    /// a design value, so the design lint does not report it. Clamp it to the
+    /// room the window has before building the view.
+    Resized(f32),
 }
 
 impl SizeSpec {
@@ -215,7 +222,7 @@ impl SizeSpec {
     pub fn length(self) -> Option<f32> {
         match self {
             Self::Token(spacing) => Some(spacing.px()),
-            Self::Px(value) | Self::Fraction(value) => Some(value),
+            Self::Px(value) | Self::Resized(value) | Self::Fraction(value) => Some(value),
             Self::Auto | Self::Hug | Self::Fill | Self::Fluid(_) => None,
         }
     }

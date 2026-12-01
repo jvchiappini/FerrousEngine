@@ -1718,6 +1718,10 @@ fn hash_size_spec(spec: SizeSpec, hash: &mut Fnv) {
             hash.write_u8(5);
             hash.write_f32(value);
         }
+        SizeSpec::Resized(value) => {
+            hash.write_u8(7);
+            hash.write_f32(value);
+        }
     }
 }
 
