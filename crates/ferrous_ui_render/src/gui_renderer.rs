@@ -1987,7 +1987,11 @@ impl GuiRenderer {
                     let mut v_shifted = *v;
                     v_shifted.position[0] += cmd.pos[0];
                     v_shifted.position[1] += cmd.pos[1];
+                    // A vertex's alpha is coverage (1 for plain meshes, a
+                    // fading fringe for anti-aliased ones): with straight-alpha
+                    // blending it scales only the command colour's alpha.
                     v_shifted.color = cmd.color;
+                    v_shifted.color[3] *= v.color[3];
                     v_shifted.z_order = cmd.z;
                     self.svg_scratch_vertices.push(v_shifted);
                 }

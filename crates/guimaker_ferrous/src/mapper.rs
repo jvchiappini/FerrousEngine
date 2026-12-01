@@ -880,15 +880,16 @@ fn image_geometry(
 /// box. `ferrous_svg` parses `<path d>`, raw path data and the basic shapes;
 /// unsupported input returns `None` and the caller draws the fallback.
 fn icon_mesh(path: &str, width: f32, height: f32) -> Option<SvgMesh> {
-    let mut mesh = SvgMesh::from_str(path).ok()?;
-    if mesh.vertices.is_empty() {
-        return None;
-    }
     // The icon's `viewBox` (or, for raw path data, its own bounds) is fitted
-    // uniformly and centred: an icon is never stretched to its box.
-    mesh.fit(width, height);
-    Some(mesh)
+    // uniformly and centred, so an icon is never stretched to its box; the
+    // curves are flattened at the physical size and every edge gets a fading
+    // fringe, since the GUI pass has no MSAA.
+    let mesh = SvgMesh::from_str_fitted(path, width, height, ICON_FRINGE).ok()?;
+    (!mesh.vertices.is_empty()).then_some(mesh)
 }
+
+/// Width, in physical pixels, of the anti-aliasing band around an icon edge.
+const ICON_FRINGE: f32 = 1.0;
 
 /// A 64-bit FNV-1a hash of an icon's path text, for the mesh cache key.
 fn path_hash(path: &str) -> u64 {
@@ -1519,12 +1520,13 @@ mod tests {
         }
         // The 256 grid maps to a centred 16x16 square inside the 32x16 box:
         // the play glyph spans x 64..~236 of the grid, so it stays between
-        // 8 + 4 and 8 + 15 and is never stretched across the 32 px width.
+        // about 8 + 4 and 8 + 15 (plus the ~1 px anti-aliasing fringe) and is
+        // never stretched across the 32 px width.
         assert!(
-            min_x >= 8.0 + 3.5 && max_x <= 8.0 + 15.1,
+            min_x >= 8.0 + 2.0 && max_x <= 8.0 + 16.5,
             "x {min_x}..{max_x}"
         );
-        assert!(min_y >= 1.0 && max_y <= 15.0, "y {min_y}..{max_y}");
+        assert!(min_y >= -0.5 && max_y <= 16.5, "y {min_y}..{max_y}");
         assert_eq!(renderer.icon_meshes.len(), 1);
         renderer.encode_with(
             &list,

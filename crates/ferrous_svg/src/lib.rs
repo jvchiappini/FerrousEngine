@@ -120,6 +120,37 @@ impl SvgMesh {
         }
     }
 
+    /// Parses `svg_content` and tessellates it already fitted into a `width`
+    /// x `height` pixel box, with an anti-aliasing fringe.
+    ///
+    /// The frame (the `viewBox`, or the shape's bounds) is mapped like
+    /// [`Self::fit`]; the curves are flattened in pixel space, so a 16 px icon
+    /// is as smooth as a 256 px one. Every outline then gets a `fringe` px
+    /// wide band on its empty side whose vertex alpha falls from 1 to 0: the
+    /// renderer multiplies it into the draw colour, which gives analytic edge
+    /// coverage on a target without MSAA. Use it for small UI glyphs and cache
+    /// the result per size; it is built on the CPU.
+    ///
+    /// # Errors
+    ///
+    /// The same as [`Self::from_str`], or an empty target box.
+    pub fn from_str_fitted(
+        svg_content: &str,
+        width: f32,
+        height: f32,
+        fringe: f32,
+    ) -> Result<Self, String> {
+        #[cfg(feature = "parser")]
+        {
+            fitted(svg_content, width, height, fringe)
+        }
+        #[cfg(not(feature = "parser"))]
+        {
+            let _ = (svg_content, width, height, fringe);
+            Err("SVG parser disabled: enable the `parser` feature of ferrous_svg".to_string())
+        }
+    }
+
     /// Maps the mesh uniformly into a `width` x `height` box at the origin.
     ///
     /// The source frame is the [`Self::view_box`] when the SVG declares one,
@@ -573,6 +604,212 @@ fn tessellate(paths: &[String]) -> Result<SvgMesh, String> {
     })
 }
 
+/// Pixel tolerance for flattening a fitted shape's curves.
+#[cfg(feature = "parser")]
+const FITTED_TOLERANCE: f32 = 0.02;
+
+#[cfg(feature = "parser")]
+fn fitted(svg_content: &str, width: f32, height: f32, fringe: f32) -> Result<SvgMesh, String> {
+    use lyon_tessellation::path::iterator::PathIterator;
+    use lyon_tessellation::path::math::Transform;
+    use lyon_tessellation::path::PathEvent;
+
+    if !(width > 0.0 && height > 0.0) {
+        return Err("the target box is empty".to_string());
+    }
+    let paths: Vec<Path> = collect_path_data(svg_content)?
+        .iter()
+        .map(|data| parse_path(data))
+        .collect();
+    let frame = if let Some(frame) = view_box(svg_content) {
+        frame
+    } else {
+        let (mut min, mut max) = ([f32::INFINITY; 2], [f32::NEG_INFINITY; 2]);
+        for path in &paths {
+            for event in path.iter().flattened(0.1) {
+                if let PathEvent::Line { to, .. } | PathEvent::Begin { at: to } = event {
+                    min = [min[0].min(to.x), min[1].min(to.y)];
+                    max = [max[0].max(to.x), max[1].max(to.y)];
+                }
+            }
+        }
+        if !min[0].is_finite() {
+            return Err("the SVG path covers no area".to_string());
+        }
+        SvgRect {
+            x: min[0],
+            y: min[1],
+            width: max[0] - min[0],
+            height: max[1] - min[1],
+        }
+    };
+    let span_x = frame.width.max(f32::EPSILON);
+    let span_y = frame.height.max(f32::EPSILON);
+    let scale = (width / span_x).min(height / span_y);
+    let transform = Transform::translation(-frame.x, -frame.y)
+        .then_scale(scale, scale)
+        .then_translate(vector(
+            (width - span_x * scale) * 0.5,
+            (height - span_y * scale) * 0.5,
+        ));
+    let paths: Vec<Path> = paths
+        .into_iter()
+        .map(|path| path.transformed(&transform))
+        .collect();
+
+    let mut buffers: VertexBuffers<SvgVertex, u32> = VertexBuffers::new();
+    let mut fill = FillTessellator::new();
+    let options = FillOptions::default()
+        .with_fill_rule(FillRule::NonZero)
+        .with_tolerance(FITTED_TOLERANCE);
+    for path in &paths {
+        fill.tessellate_path(
+            path,
+            &options,
+            &mut lyon_tessellation::BuffersBuilder::new(&mut buffers, VertexCtor),
+        )
+        .map_err(|error| format!("tessellation failed: {error:?}"))?;
+    }
+    if buffers.vertices.is_empty() {
+        return Err("the SVG path covers no area".to_string());
+    }
+
+    if fringe > 0.0 {
+        let mut contours: Vec<Vec<Point>> = Vec::new();
+        for path in &paths {
+            let mut current: Vec<Point> = Vec::new();
+            for event in path.iter().flattened(FITTED_TOLERANCE) {
+                match event {
+                    PathEvent::Begin { at } => {
+                        current.clear();
+                        current.push(at);
+                    }
+                    PathEvent::Line { to, .. } => current.push(to),
+                    PathEvent::End { .. } => {
+                        if current.len() >= 3 {
+                            contours.push(std::mem::take(&mut current));
+                        }
+                        current.clear();
+                    }
+                    _ => {}
+                }
+            }
+        }
+        for contour in &contours {
+            push_fringe(contour, &contours, fringe, &mut buffers);
+        }
+    }
+
+    Ok(SvgMesh {
+        vertices: buffers.vertices,
+        indices: buffers.indices,
+        bounding_box: SvgRect {
+            x: 0.0,
+            y: 0.0,
+            width,
+            height,
+        },
+        view_box: None,
+    })
+}
+
+/// Nonzero winding number of `point` against every contour.
+#[cfg(feature = "parser")]
+fn winding(point: Point, contours: &[Vec<Point>]) -> i32 {
+    let mut total = 0;
+    for contour in contours {
+        for (index, &a) in contour.iter().enumerate() {
+            let b = contour[(index + 1) % contour.len()];
+            let cross = (b.x - a.x) * (point.y - a.y) - (point.x - a.x) * (b.y - a.y);
+            if a.y <= point.y {
+                if b.y > point.y && cross > 0.0 {
+                    total += 1;
+                }
+            } else if b.y <= point.y && cross < 0.0 {
+                total -= 1;
+            }
+        }
+    }
+    total
+}
+
+/// Appends a band `width` px wide on the empty side of `contour`, alpha 1 on
+/// the outline and 0 at its outer edge.
+#[cfg(feature = "parser")]
+fn push_fringe(
+    contour: &[Point],
+    contours: &[Vec<Point>],
+    width: f32,
+    buffers: &mut VertexBuffers<SvgVertex, u32>,
+) {
+    let count = contour.len();
+    // Unit normals of each edge, rotated a quarter turn from its direction.
+    let normals: Vec<Vector> = (0..count)
+        .map(|index| {
+            let edge = contour[(index + 1) % count] - contour[index];
+            let length = edge.length();
+            if length <= f32::EPSILON {
+                vector(0.0, 0.0)
+            } else {
+                vector(edge.y, -edge.x) / length
+            }
+        })
+        .collect();
+    // Which side is empty: probe a hair beside the longest edge.
+    let Some((probe, _)) = (0..count)
+        .map(|index| {
+            (
+                index,
+                (contour[(index + 1) % count] - contour[index]).length(),
+            )
+        })
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+    else {
+        return;
+    };
+    let middle = contour[probe].lerp(contour[(probe + 1) % count], 0.5);
+    let normal_filled = winding(middle + normals[probe] * 0.01, contours) != 0;
+    let opposite_filled = winding(middle - normals[probe] * 0.01, contours) != 0;
+    if normal_filled == opposite_filled {
+        return;
+    }
+    let outward = if normal_filled { -width } else { width };
+
+    let base = u32::try_from(buffers.vertices.len()).unwrap_or(u32::MAX);
+    for index in 0..count {
+        let previous = normals[(index + count - 1) % count];
+        let next = normals[index];
+        let sum = previous + next;
+        let miter = if sum.square_length() <= f32::EPSILON {
+            next
+        } else {
+            let unit = sum.normalize();
+            unit / unit.dot(next).max(0.5)
+        };
+        let at = contour[index];
+        let out = at + miter * outward;
+        buffers.vertices.push(SvgVertex {
+            position: [at.x, at.y],
+            color: [1.0, 1.0, 1.0, 1.0],
+            z_order: 0.0,
+        });
+        buffers.vertices.push(SvgVertex {
+            position: [out.x, out.y],
+            color: [1.0, 1.0, 1.0, 0.0],
+            z_order: 0.0,
+        });
+    }
+    let count = u32::try_from(count).unwrap_or(u32::MAX);
+    for index in 0..count {
+        let next = (index + 1) % count;
+        let (a, a_out) = (base + index * 2, base + index * 2 + 1);
+        let (b, b_out) = (base + next * 2, base + next * 2 + 1);
+        buffers
+            .indices
+            .extend_from_slice(&[a, b, a_out, b, b_out, a_out]);
+    }
+}
+
 #[cfg(feature = "parser")]
 struct VertexCtor;
 #[cfg(feature = "parser")]
@@ -664,6 +901,55 @@ mod tests {
             !inside(&mesh, 5.0, 20.0),
             "a 10x20 bar does not fill a square"
         );
+    }
+
+    #[test]
+    fn a_fitted_mesh_has_a_fading_fringe_outside_the_fill() {
+        let mesh = SvgMesh::from_str_fitted(
+            r#"<svg viewBox="0 0 16 16"><path d="M4 4 H12 V12 H4 Z"/></svg>"#,
+            32.0,
+            32.0,
+            1.0,
+        )
+        .expect("square");
+        // The fill spans 8..24; the fringe adds transparent vertices 1 px out.
+        assert!(inside(&mesh, 16.0, 16.0));
+        let outer: Vec<_> = mesh
+            .vertices
+            .iter()
+            .filter(|vertex| vertex.color[3] == 0.0)
+            .collect();
+        assert_eq!(outer.len(), 4, "one outer vertex per corner");
+        for vertex in outer {
+            let [x, y] = vertex.position;
+            assert!(
+                x < 8.0 || x > 24.0 || y < 8.0 || y > 24.0,
+                "fringe vertex {x},{y} lies outside the fill"
+            );
+        }
+        assert!((mesh.bounding_box.width - 32.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_hole_gets_its_fringe_inside_the_hole() {
+        // A 2-unit ring: outer 0..16, hole 2..14 with the opposite winding.
+        let mesh = SvgMesh::from_str_fitted(
+            r#"<svg viewBox="0 0 16 16"><path d="M0 0 H16 V16 H0 Z M2 2 V14 H14 V2 Z"/></svg>"#,
+            16.0,
+            16.0,
+            1.0,
+        )
+        .expect("ring");
+        let hole_fringe = mesh
+            .vertices
+            .iter()
+            .filter(|vertex| vertex.color[3] == 0.0)
+            .filter(|vertex| {
+                let [x, y] = vertex.position;
+                x > 2.0 && x < 14.0 && y > 2.0 && y < 14.0
+            })
+            .count();
+        assert_eq!(hole_fringe, 4, "the hole's fringe points into the hole");
     }
 
     #[test]
