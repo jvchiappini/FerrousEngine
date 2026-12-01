@@ -24,7 +24,7 @@ use crate::frame::{Frame, Ui};
 use crate::geom::{Rect, Size};
 use crate::input::shortcut::{Scope, ShortcutKey};
 use crate::layout::{Cause, LayoutEngine};
-use crate::style::{ResolvedStyle, ScrollAxes, SizeSpec, Tone};
+use crate::style::{Align, Direction, ResolvedStyle, ScrollAxes, SizeSpec, Tone};
 use crate::text::MetricsTextSystem;
 use crate::theme::{Color, ColorRole, Radius, Theme};
 use crate::view::{Element, NodeId, NodeKind, Tree};
@@ -826,19 +826,40 @@ fn check_near_miss<Msg>(ctx: &Ctx<'_, Msg>, findings: &mut Vec<Finding>) {
         {
             continue;
         }
+        // A divider sits one hairline from its neighbours by construction,
+        // so its edges are never a near miss.
         let children: Vec<NodeId> = parent
             .children
             .iter()
             .copied()
             .filter(|id| {
                 let node = &ctx.tree.nodes[id.index()];
-                ctx.is_visible(*id) && node.style.anchor.is_none() && !node.style.overlap_layer
+                ctx.is_visible(*id)
+                    && node.kind != NodeKind::Divider
+                    && node.style.anchor.is_none()
+                    && !node.style.overlap_layer
             })
             .collect();
+        // A parent that centres its children on the cross axis lines their
+        // centres up exactly. Two surfaces of nearly the same height still
+        // read as a slip, but a glyph beside a surface or a line of text (a
+        // 12 px icon beside 14 px text) differs on the cross axis by design.
+        let surface = |id: NodeId| ctx.tree.nodes[id.index()].style.bg.is_some();
+        let centred_cross = ctx
+            .resolved(parent.id)
+            .and_then(|style| (style.align == Align::Center).then_some(style.direction));
         let mut best: Option<(f32, &'static str, NodeId, NodeId)> = None;
         for (edge_name, edge) in axes {
+            let cross_edge = match centred_cross {
+                Some(Direction::Row) => matches!(edge_name, "top" | "bottom"),
+                Some(Direction::Column) => matches!(edge_name, "left" | "right"),
+                None => false,
+            };
             for (index, &first) in children.iter().enumerate() {
                 for &second in &children[index + 1..] {
+                    if cross_edge && !(surface(first) && surface(second)) {
+                        continue;
+                    }
                     let delta = (edge(ctx.rect(first)) - edge(ctx.rect(second))).abs();
                     if !(NEAR_MIN..=NEAR_MAX).contains(&delta) {
                         continue;
@@ -1654,6 +1675,48 @@ mod tests {
             .child(text("one"))
             .child(text("two"));
         assert!(!has_rule(&run(&clean), Rule::OffScaleSpacing));
+    }
+
+    #[test]
+    fn a_divider_and_a_centred_glyph_are_not_near_misses() {
+        // A sidebar, a hairline divider and a body: the body starts one
+        // hairline after the sidebar by construction.
+        let split: Element<()> = Element::row()
+            .key("root")
+            .width(SizeSpec::Fill)
+            .height(SizeSpec::Fill)
+            .bg(ColorRole::Bg)
+            .child(
+                Element::column()
+                    .width(SizeSpec::Token(Spacing::S24))
+                    .bg(ColorRole::Surface)
+                    .child(text("side")),
+            )
+            .child(Element::divider())
+            .child(
+                Element::column()
+                    .grow()
+                    .bg(ColorRole::Surface)
+                    .child(text("body")),
+            );
+        assert!(!has_rule(&run(&split), Rule::NearMissAlignment));
+
+        // A 12 px icon centred beside a 14 px line of text.
+        let status: Element<()> = Element::row()
+            .key("root")
+            .width(SizeSpec::Fill)
+            .height(SizeSpec::Fill)
+            .bg(ColorRole::Bg)
+            .pad(Spacing::S4)
+            .align(Align::Center)
+            .gap(Spacing::S2)
+            .child(
+                Element::row()
+                    .width(SizeSpec::Token(Spacing::S3))
+                    .height(SizeSpec::Token(Spacing::S3)),
+            )
+            .child(text("No issues"));
+        assert!(!has_rule(&run(&status), Rule::NearMissAlignment));
     }
 
     #[test]
