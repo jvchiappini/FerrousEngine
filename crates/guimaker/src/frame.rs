@@ -1404,6 +1404,24 @@ fn content_box(rect: Rect, resolved: &crate::style::ResolvedStyle) -> Rect {
     )
 }
 
+/// Folds the resolved tokens [`Ui::emit_own`] paints with into its cache key.
+fn fold_paint_style(resolved: &crate::style::ResolvedStyle, hash: &mut crate::hash::Fnv) {
+    hash.write_f32(resolved.border_width);
+    for side in resolved.border_sides {
+        hash.write_f32(side);
+    }
+    hash.write_f32(resolved.stroke_width.unwrap_or(-1.0));
+    hash.write_u8(resolved.radius as u8);
+    hash.write_u8(resolved.elevation_level as u8);
+    hash.write_u8(resolved.tone as u8);
+    let text = resolved.text.style;
+    hash.write_f32(text.size);
+    hash.write_f32(text.line_height);
+    hash.write_f32(text.tracking);
+    hash.write_u32(u32::from(text.weight));
+    hash.write_bool(text.tabular);
+}
+
 #[cfg(test)]
 mod state_tests {
     use super::{Frame, Ui};
@@ -1780,22 +1798,4 @@ mod state_tests {
         assert_eq!(&*path, Icon::Search.svg());
         assert_eq!(color, theme.role(ColorRole::Accent));
     }
-}
-
-/// Folds the resolved tokens [`Ui::emit_own`] paints with into its cache key.
-fn fold_paint_style(resolved: &crate::style::ResolvedStyle, hash: &mut crate::hash::Fnv) {
-    hash.write_f32(resolved.border_width);
-    for side in resolved.border_sides {
-        hash.write_f32(side);
-    }
-    hash.write_f32(resolved.stroke_width.unwrap_or(-1.0));
-    hash.write_u8(resolved.radius as u8);
-    hash.write_u8(resolved.elevation_level as u8);
-    hash.write_u8(resolved.tone as u8);
-    let text = resolved.text.style;
-    hash.write_f32(text.size);
-    hash.write_f32(text.line_height);
-    hash.write_f32(text.tracking);
-    hash.write_u32(u32::from(text.weight));
-    hash.write_bool(text.tabular);
 }

@@ -923,7 +923,7 @@ mod tests {
         for vertex in outer {
             let [x, y] = vertex.position;
             assert!(
-                x < 8.0 || x > 24.0 || y < 8.0 || y > 24.0,
+                !(8.0..=24.0).contains(&x) || !(8.0..=24.0).contains(&y),
                 "fringe vertex {x},{y} lies outside the fill"
             );
         }
