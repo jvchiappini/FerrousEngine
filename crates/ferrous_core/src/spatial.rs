@@ -216,13 +216,41 @@ fn clamp_coord(value: f32, count: usize) -> usize {
 pub struct SpatialIndex {
     entries: Vec<Entry>,
     grid: Grid,
-    last: Option<(u32, Aabb, u64)>,
+    last: Option<LastHit>,
     rebuilds: u64,
     queries: u64,
     cache_hits: u64,
     visited: Vec<u32>,
     stamp: u32,
     by_id: Vec<u32>,
+}
+
+/// Most boxes above a cached hit that the cache still tracks; a hit covered
+/// by more than this is simply not cached.
+const MAX_OCCLUDERS: usize = 8;
+
+/// The last pick: valid for a point inside `bounds` that is outside every
+/// `occluders` box (the boxes painted above the hit that overlap it), within
+/// one generation. Without the occluders a point moving from a row onto the
+/// button inside it would keep answering the row.
+#[derive(Clone, Copy)]
+struct LastHit {
+    id: u32,
+    bounds: Aabb,
+    generation: u64,
+    occluders: [Aabb; MAX_OCCLUDERS],
+    occluder_count: u8,
+}
+
+impl LastHit {
+    #[inline]
+    fn answers(&self, point: Vec2, generation: u64) -> bool {
+        self.generation == generation
+            && self.bounds.contains(point)
+            && !self.occluders[..usize::from(self.occluder_count)]
+                .iter()
+                .any(|occluder| occluder.contains(point))
+    }
 }
 
 enum CandidateSource<'a> {
@@ -315,7 +343,7 @@ impl SpatialIndex {
 
     /// Sets the generation; a cached hit is reused only within it.
     pub fn set_generation(&mut self, generation: u64) {
-        if self.last.is_some_and(|(_, _, cached)| cached != generation) {
+        if self.last.is_some_and(|last| last.generation != generation) {
             self.last = None;
         }
     }
@@ -325,17 +353,41 @@ impl SpatialIndex {
     /// A hit that stays inside the last returned box and generation is served
     /// from the cache without touching the grid.
     pub fn pick(&mut self, point: Vec2, generation: u64) -> Option<u32> {
-        if let Some((id, bounds, cached)) = self.last {
-            if cached == generation && bounds.contains(point) {
+        if let Some(last) = self.last {
+            if last.answers(point, generation) {
                 self.cache_hits += 1;
-                return Some(id);
+                return Some(last.id);
             }
         }
         self.queries += 1;
         let id = self.query_point(point).next()?;
-        let bounds = self.bounds(id).unwrap_or(Aabb::ZERO);
-        self.last = Some((id, bounds, generation));
+        self.last = self.last_hit(id, generation);
         Some(id)
+    }
+
+    /// The cache entry for a fresh hit, or `None` when too many boxes above
+    /// it overlap it to track cheaply.
+    fn last_hit(&self, id: u32, generation: u64) -> Option<LastHit> {
+        let index = self.entry_index(id)?;
+        let bounds = self.entries.get(index)?.bounds;
+        let mut last = LastHit {
+            id,
+            bounds,
+            generation,
+            occluders: [Aabb::ZERO; MAX_OCCLUDERS],
+            occluder_count: 0,
+        };
+        for entry in &self.entries[index + 1..] {
+            if entry.bounds.intersects(bounds) {
+                let slot = usize::from(last.occluder_count);
+                if slot == MAX_OCCLUDERS {
+                    return None;
+                }
+                last.occluders[slot] = entry.bounds;
+                last.occluder_count += 1;
+            }
+        }
+        Some(last)
     }
 
     /// Extraction-free iterator over the ids at a point, topmost first.
@@ -577,6 +629,24 @@ mod tests {
 
     use super::{Aabb, SpatialIndex};
     use glam::Vec2;
+
+    #[test]
+    fn the_last_hit_cache_never_answers_for_a_box_painted_above_it() {
+        // A row with a button inside it, painted after (above) the row.
+        let row = Aabb::from_origin_size(Vec2::new(0.0, 0.0), Vec2::new(200.0, 40.0));
+        let button = Aabb::from_origin_size(Vec2::new(150.0, 10.0), Vec2::new(40.0, 20.0));
+        let mut index = SpatialIndex::new();
+        index.rebuild(&[(1, row), (2, button)]);
+        assert_eq!(index.pick(Vec2::new(20.0, 20.0), 7), Some(1));
+        // Still inside the row's box, but on the button: the button wins.
+        assert_eq!(index.pick(Vec2::new(160.0, 20.0), 7), Some(2));
+        // Back on the row only: the row again, then served from the cache.
+        assert_eq!(index.pick(Vec2::new(30.0, 20.0), 7), Some(1));
+        let hits = index.cache_hits();
+        assert_eq!(index.pick(Vec2::new(40.0, 20.0), 7), Some(1));
+        assert_eq!(index.cache_hits(), hits + 1);
+        assert_eq!(index.pick(Vec2::new(170.0, 15.0), 7), Some(2));
+    }
 
     fn boxed(x: f32, y: f32, w: f32, h: f32) -> Aabb {
         Aabb::from_origin_size(Vec2::new(x, y), Vec2::new(w, h))
