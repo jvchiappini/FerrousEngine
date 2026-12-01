@@ -488,7 +488,6 @@ impl LayoutEngine {
         };
         self.root = Some(taffy_root);
         let shape_call_count = &mut counters.measure_calls;
-        let scale = self.scale;
         let _ = self.taffy.compute_layout_with_measure(
             taffy_root,
             available,
@@ -534,13 +533,11 @@ impl LayoutEngine {
                     *shape_call_count += 1;
                 }
                 let shape = shapes[node_id.index()].as_ref().expect("just shaped");
-                // A text box is rounded **up** to the physical pixel grid, so
-                // the edge snap after layout can never cut into the glyphs.
+                // A text box is rounded **up** (see `TEXT_GRID`), so it is
+                // never narrower than its glyphs.
                 TSize {
-                    width: known
-                        .width
-                        .unwrap_or_else(|| ceil_to_grid(shape.width, scale)),
-                    height: ceil_to_grid(shape.height, scale),
+                    width: known.width.unwrap_or_else(|| ceil_to_grid(shape.width)),
+                    height: ceil_to_grid(shape.height),
                 }
             },
         );
@@ -925,13 +922,20 @@ impl LayoutEngine {
     }
 }
 
-/// `value` rounded up to the next physical pixel at `scale`.
-fn ceil_to_grid(value: f32, scale: f32) -> f32 {
-    if !scale.is_finite() || scale <= 0.0 {
-        return value;
-    }
-    // A hair of tolerance keeps an exact width from rounding up a pixel.
-    ((value * scale) - 1e-3).ceil().max(0.0) / scale
+/// Steps per logical pixel a measured text box is rounded up to.
+///
+/// A power of two: the measured widths then add up exactly in `f32`, so a
+/// wrapping row whose width is the sum of its items never finds the same
+/// items a hair too wide and breaks a line it measured as fitting. (A
+/// physical-pixel grid at 1.5 is a multiple of 2/3, which `f32` cannot add
+/// exactly.)
+const TEXT_GRID: f32 = 8.0;
+
+/// `value` rounded up to the next [`TEXT_GRID`] step, so a text box is never
+/// narrower than its glyphs.
+fn ceil_to_grid(value: f32) -> f32 {
+    // A hair of tolerance keeps an exact width from rounding up a step.
+    ((value * TEXT_GRID) - 1e-3).ceil().max(0.0) / TEXT_GRID
 }
 
 /// A taffy tree that keeps fractional positions.

@@ -114,10 +114,15 @@ impl Story {
     ///
     /// The recipe names take precedence over the two component names that read
     /// the same (`empty-state`, `command-palette`). The component stories are
-    /// still addressable through [`Component::parse`] and are still rendered by
-    /// the golden suite, which iterates [`Component::ALL`] directly.
+    /// still addressable through [`Component::parse`], from the CLI as
+    /// `component:<name>` (any component, e.g. `component:empty-state`), and
+    /// are still rendered by the golden suite, which iterates
+    /// [`Component::ALL`] directly.
     #[must_use]
     pub fn parse(name: &str) -> Option<Self> {
+        if let Some(component) = name.strip_prefix("component:") {
+            return Component::parse(component).map(Self::Component);
+        }
         match name {
             "start" => Some(Self::Start),
             "components" => Some(Self::Components),
@@ -491,6 +496,16 @@ mod tests {
     use guimaker::display_list::DrawCommand;
     use guimaker::geom::Size;
     use guimaker::theme::Theme;
+
+    #[test]
+    fn a_component_prefix_reaches_components_shadowed_by_recipes() {
+        assert_eq!(Story::parse("empty-state"), Some(Story::EmptyState));
+        for component in Component::ALL {
+            let name = format!("component:{}", component.name());
+            assert_eq!(Story::parse(&name), Some(Story::Component(component)));
+        }
+        assert_eq!(Story::parse("component:nope"), None);
+    }
 
     #[test]
     fn every_story_paints_a_non_empty_list() {
