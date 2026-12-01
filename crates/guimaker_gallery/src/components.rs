@@ -1524,7 +1524,7 @@ fn icons_story() -> Element<()> {
                 .tone(Tone::Muted)
                 .width(SizeSpec::Token(Spacing::S16))
                 .child(
-                    Element::<()>::icon(icon.path())
+                    Element::<()>::icon(icon.svg())
                         .width(SizeSpec::Token(Spacing::S5))
                         .height(SizeSpec::Token(Spacing::S5))
                         .align_self(Align::Center),

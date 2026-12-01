@@ -1764,7 +1764,7 @@ mod tests {
     #[test]
     fn an_icon_action_without_a_tooltip_is_reported() {
         let view: Element<()> = root().child(
-            Element::icon(Icon::Search.path())
+            Element::icon(Icon::Search.svg())
                 .key("icon")
                 .width(SizeSpec::Token(Spacing::S6))
                 .height(SizeSpec::Token(Spacing::S6))
@@ -1773,7 +1773,7 @@ mod tests {
         assert!(has_rule(&run(&view), Rule::IconOnlyWithoutTooltip));
 
         let clean: Element<()> = root().child(
-            Element::icon(Icon::Search.path())
+            Element::icon(Icon::Search.svg())
                 .width(SizeSpec::Token(Spacing::S6))
                 .height(SizeSpec::Token(Spacing::S6))
                 .tooltip("Search")

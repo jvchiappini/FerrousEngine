@@ -48,6 +48,12 @@ pub struct SvgMesh {
     pub vertices: Vec<SvgVertex>,
     pub indices: Vec<u32>,
     pub bounding_box: SvgRect,
+    /// The `viewBox` of the source `<svg>` element, when it declares one.
+    ///
+    /// An icon set draws every icon on one grid; [`Self::fit`] maps that grid
+    /// (not the shape's own bounds) into the target box, so a small icon stays
+    /// small and every icon keeps its proportions.
+    pub view_box: Option<SvgRect>,
 }
 
 /// One vertex of a tessellated SVG: position, straight RGBA colour and depth.
@@ -100,7 +106,9 @@ impl SvgMesh {
         #[cfg(feature = "parser")]
         {
             let paths = collect_path_data(svg_content)?;
-            tessellate(&paths)
+            let mut mesh = tessellate(&paths)?;
+            mesh.view_box = view_box(svg_content);
+            Ok(mesh)
         }
         // Phase 9D Lane C: without the `parser` feature the API is kept so
         // callers (an icon mapper, a widget) compile unchanged and degrade to
@@ -111,6 +119,52 @@ impl SvgMesh {
             Err("SVG parser disabled: enable the `parser` feature of ferrous_svg".to_string())
         }
     }
+
+    /// Maps the mesh uniformly into a `width` x `height` box at the origin.
+    ///
+    /// The source frame is the [`Self::view_box`] when the SVG declares one,
+    /// otherwise the tessellated bounds. The scale is the same on both axes
+    /// (the shape is never stretched) and the frame is centred in the box,
+    /// like SVG's default `preserveAspectRatio="xMidYMid meet"`.
+    pub fn fit(&mut self, width: f32, height: f32) {
+        let frame = self.view_box.unwrap_or(self.bounding_box);
+        let span_x = frame.width.max(f32::EPSILON);
+        let span_y = frame.height.max(f32::EPSILON);
+        let scale = (width / span_x).min(height / span_y);
+        let offset_x = (width - span_x * scale) * 0.5;
+        let offset_y = (height - span_y * scale) * 0.5;
+        for vertex in &mut self.vertices {
+            vertex.position = [
+                (vertex.position[0] - frame.x) * scale + offset_x,
+                (vertex.position[1] - frame.y) * scale + offset_y,
+            ];
+        }
+        self.bounding_box = SvgRect {
+            x: 0.0,
+            y: 0.0,
+            width,
+            height,
+        };
+    }
+}
+
+/// The `viewBox` of the first `<svg>` element, if it is well formed.
+#[cfg(feature = "parser")]
+fn view_box(source: &str) -> Option<SvgRect> {
+    let element = find_elements(source, "svg").into_iter().next()?;
+    let value = attribute(element, "viewBox")?;
+    let mut numbers = value
+        .split(|c: char| c == ',' || c.is_ascii_whitespace())
+        .filter(|part| !part.is_empty())
+        .map(str::parse::<f32>);
+    let mut next = || numbers.next()?.ok();
+    let rect = SvgRect {
+        x: next()?,
+        y: next()?,
+        width: next()?,
+        height: next()?,
+    };
+    (rect.width > 0.0 && rect.height > 0.0).then_some(rect)
 }
 
 /// Extracts every supported path `d` string from `svg_content`.
@@ -507,6 +561,7 @@ fn tessellate(paths: &[String]) -> Result<SvgMesh, String> {
     }
 
     Ok(SvgMesh {
+        view_box: None,
         vertices: buffers.vertices,
         indices: buffers.indices,
         bounding_box: SvgRect {
@@ -578,6 +633,37 @@ mod tests {
         assert!(inside(&mesh, 55.0, 45.0));
         assert!(!inside(&mesh, 2.0, 2.0));
         assert!((mesh.bounding_box.width - 80.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn fit_maps_the_view_box_uniformly_and_centred() {
+        // A 4x8 bar in the middle of a 16x16 grid.
+        let mut mesh =
+            SvgMesh::from_str(r#"<svg viewBox="0 0 16 16"><path d="M6 4 H10 V12 H6 Z"/></svg>"#)
+                .expect("bar");
+        let grid = mesh.view_box.expect("view box");
+        assert!((grid.width - 16.0).abs() < 1e-6 && (grid.height - 16.0).abs() < 1e-6);
+        mesh.fit(32.0, 64.0);
+        // Scale 2 (the width limits), the 32x32 grid centred vertically.
+        assert!(inside(&mesh, 16.0, 32.0), "the bar's centre");
+        assert!(!inside(&mesh, 4.0, 32.0), "the grid's margin stays empty");
+        assert!(
+            !inside(&mesh, 16.0, 20.0),
+            "the bar is not stretched to the box"
+        );
+        assert!(inside(&mesh, 16.0, 25.0), "bar top at 16 + 4*2 = 24");
+    }
+
+    #[test]
+    fn fit_without_a_view_box_keeps_the_aspect_of_the_bounds() {
+        let mut mesh = SvgMesh::from_str("M0 0 H10 V20 H0 Z").expect("bar");
+        assert!(mesh.view_box.is_none());
+        mesh.fit(40.0, 40.0);
+        assert!(inside(&mesh, 20.0, 20.0));
+        assert!(
+            !inside(&mesh, 5.0, 20.0),
+            "a 10x20 bar does not fill a square"
+        );
     }
 
     #[test]

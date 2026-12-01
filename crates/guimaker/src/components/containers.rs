@@ -1054,7 +1054,7 @@ mod tests {
         vec![
             card([text::<()>("Body")], true, Some(())),
             list_item(
-                Some(Element::<()>::icon(Icon::File.path())),
+                Some(Element::<()>::icon(Icon::File.svg())),
                 "File",
                 Some("Edited"),
                 Some(text::<()>("1h")),

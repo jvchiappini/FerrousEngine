@@ -4,7 +4,9 @@
 //! reorders commands, so painter order is the display list's order. All logical
 //! pixels are multiplied by the frame `scale` before they reach the batch.
 
-use ferrous_svg::{SvgMesh, SvgRect};
+use std::collections::HashMap;
+
+use ferrous_svg::SvgMesh;
 use ferrous_ui_render::text_utils::BaselineGlyphs;
 use ferrous_ui_render::{
     BackdropBlurSpec, BorderSpec, Font, GuiBatch, GuiQuad, Rect as EngineRect,
@@ -90,7 +92,13 @@ pub struct GuiMakerRenderer {
     opacity_stack: Vec<f32>,
     pending_backdrop: Option<PendingBackdrop>,
     opaque_backdrops: bool,
+    /// Tessellated icons by (path hash, physical width, physical height): a
+    /// static icon is parsed and tessellated once, not on every frame.
+    icon_meshes: HashMap<(u64, u32, u32), Option<SvgMesh>>,
 }
+
+/// Icon meshes kept before the cache is dropped and refilled.
+const ICON_CACHE_LIMIT: usize = 512;
 
 impl Default for GuiMakerRenderer {
     fn default() -> Self {
@@ -108,6 +116,7 @@ impl GuiMakerRenderer {
             opacity_stack: Vec::new(),
             pending_backdrop: None,
             opaque_backdrops: false,
+            icon_meshes: HashMap::new(),
         }
     }
 
@@ -338,7 +347,7 @@ impl GuiMakerRenderer {
 
     /// Scales and emits an icon.
     fn encode_icon_command(
-        &self,
+        &mut self,
         gui: &mut GuiBatch,
         node: u32,
         rect: Rect,
@@ -633,12 +642,28 @@ impl GuiMakerRenderer {
     }
 
     /// Emits an icon as an SVG mesh, or a plain rectangle when unsupported.
-    fn encode_icon(&self, gui: &mut GuiBatch, node: u32, rect: RectSpec, path: &str, color: Color) {
+    fn encode_icon(
+        &mut self,
+        gui: &mut GuiBatch,
+        node: u32,
+        rect: RectSpec,
+        path: &str,
+        color: Color,
+    ) {
         if rect.is_empty() {
             return;
         }
         let color = self.color(color);
-        if let Some(mesh) = icon_mesh(path, rect.width, rect.height) {
+        let key = (path_hash(path), rect.width.to_bits(), rect.height.to_bits());
+        if self.icon_meshes.len() >= ICON_CACHE_LIMIT && !self.icon_meshes.contains_key(&key) {
+            self.icon_meshes.clear();
+        }
+        let mesh = self
+            .icon_meshes
+            .entry(key)
+            .or_insert_with(|| icon_mesh(path, rect.width, rect.height))
+            .clone();
+        if let Some(mesh) = mesh {
             let pos = [rect.x, rect.y];
             emit(gui, node, |gui| {
                 gui.push_svg(SvgCommand {
@@ -859,29 +884,17 @@ fn icon_mesh(path: &str, width: f32, height: f32) -> Option<SvgMesh> {
     if mesh.vertices.is_empty() {
         return None;
     }
-    let mut min = [f32::INFINITY, f32::INFINITY];
-    let mut max = [f32::NEG_INFINITY, f32::NEG_INFINITY];
-    for vertex in &mesh.vertices {
-        min[0] = min[0].min(vertex.position[0]);
-        min[1] = min[1].min(vertex.position[1]);
-        max[0] = max[0].max(vertex.position[0]);
-        max[1] = max[1].max(vertex.position[1]);
-    }
-    let span_x = (max[0] - min[0]).max(f32::EPSILON);
-    let span_y = (max[1] - min[1]).max(f32::EPSILON);
-    for vertex in &mut mesh.vertices {
-        vertex.position = [
-            (vertex.position[0] - min[0]) / span_x * width,
-            (vertex.position[1] - min[1]) / span_y * height,
-        ];
-    }
-    mesh.bounding_box = SvgRect {
-        x: 0.0,
-        y: 0.0,
-        width,
-        height,
-    };
+    // The icon's `viewBox` (or, for raw path data, its own bounds) is fitted
+    // uniformly and centred: an icon is never stretched to its box.
+    mesh.fit(width, height);
     Some(mesh)
+}
+
+/// A 64-bit FNV-1a hash of an icon's path text, for the mesh cache key.
+fn path_hash(path: &str) -> u64 {
+    path.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    })
 }
 
 /// A glyph source that can emit a whole line on a baseline.
@@ -1475,6 +1488,56 @@ mod tests {
         assert_eq!(batch.svg_commands.len(), 2);
         assert_eq!(batch.quads.len(), 1);
         close(batch.svg_commands[0].mesh.bounding_box.width, 24.0);
+    }
+
+    #[test]
+    fn an_icon_keeps_its_grid_proportions_and_is_tessellated_once() {
+        let icon = guimaker::icons::Icon::Play;
+        let list = display(vec![DrawCommand::Icon {
+            node: NodeId(1),
+            rect: Rect::new(0.0, 0.0, 32.0, 16.0),
+            path: Arc::from(icon.svg()),
+            color: Color::WHITE,
+        }]);
+        let mut renderer = GuiMakerRenderer::new();
+        let mut batch = GuiBatch::new();
+        renderer.encode_with(
+            &list,
+            Size::new(64.0, 64.0),
+            1.0,
+            &mut batch,
+            Some(&FakeGlyphs),
+        );
+        let mesh = &batch.svg_commands[0].mesh;
+        let (mut min_x, mut max_x) = (f32::INFINITY, f32::NEG_INFINITY);
+        let (mut min_y, mut max_y) = (f32::INFINITY, f32::NEG_INFINITY);
+        for vertex in &mesh.vertices {
+            min_x = min_x.min(vertex.position[0]);
+            max_x = max_x.max(vertex.position[0]);
+            min_y = min_y.min(vertex.position[1]);
+            max_y = max_y.max(vertex.position[1]);
+        }
+        // The 256 grid maps to a centred 16x16 square inside the 32x16 box:
+        // the play glyph spans x 64..~236 of the grid, so it stays between
+        // 8 + 4 and 8 + 15 and is never stretched across the 32 px width.
+        assert!(
+            min_x >= 8.0 + 3.5 && max_x <= 8.0 + 15.1,
+            "x {min_x}..{max_x}"
+        );
+        assert!(min_y >= 1.0 && max_y <= 15.0, "y {min_y}..{max_y}");
+        assert_eq!(renderer.icon_meshes.len(), 1);
+        renderer.encode_with(
+            &list,
+            Size::new(64.0, 64.0),
+            1.0,
+            &mut batch,
+            Some(&FakeGlyphs),
+        );
+        assert_eq!(
+            renderer.icon_meshes.len(),
+            1,
+            "the second frame reuses the mesh"
+        );
     }
 
     #[test]

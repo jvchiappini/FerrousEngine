@@ -373,7 +373,7 @@ impl StateSpec {
 #[must_use]
 pub fn icon_box<Msg>(icon: Icon, size: ControlSize, spec: StateSpec) -> Element<Msg> {
     spec.apply_tone(
-        Element::<Msg>::icon(icon.path())
+        Element::<Msg>::icon(icon.svg())
             .width(crate::style::SizeSpec::Token(size.icon()))
             .height(crate::style::SizeSpec::Token(size.icon()))
             .align_self(Align::Center),

@@ -347,7 +347,7 @@ impl<Msg> Element<Msg> {
     /// `
     /// use guimaker::prelude::*;
     /// use guimaker::icons::Icon;
-    /// let icon: Element<()> = Element::icon(Icon::Search.path()).width(Spacing::S4);
+    /// let icon: Element<()> = Element::icon(Icon::Search.svg()).width(Spacing::S4);
     /// assert_eq!(icon.kind, NodeKind::Icon);
     /// `
     #[must_use]

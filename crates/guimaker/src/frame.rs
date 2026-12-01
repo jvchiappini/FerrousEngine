@@ -1033,6 +1033,14 @@ impl<Msg: Clone> Ui<Msg> {
 
         let mut hash = Fnv::new();
         hash.write_u64(content_hash);
+        // The cached commands carry absolute geometry and resolved tokens: a
+        // node that moved, resized (a window resize, a sibling growing) or
+        // restyled responsively with unchanged content must repaint.
+        hash.write_f32(rect.x);
+        hash.write_f32(rect.y);
+        hash.write_f32(rect.width);
+        hash.write_f32(rect.height);
+        fold_paint_style(resolved, &mut hash);
         let state_sensitive = has_visual || ring_drawn || style_bg == Some(ColorRole::AccentFill);
         if state_sensitive {
             hash.write_bool(interaction.hovered);
@@ -1750,7 +1758,7 @@ mod state_tests {
     #[test]
     fn an_icon_node_emits_an_icon_command_in_the_text_tone() {
         let theme = Theme::dark();
-        let view: Element<()> = Element::icon(Icon::Search.path())
+        let view: Element<()> = Element::icon(Icon::Search.svg())
             .key("icon")
             .width(SizeSpec::Token(Spacing::S4))
             .height(SizeSpec::Token(Spacing::S4))
@@ -1769,7 +1777,25 @@ mod state_tests {
                 _ => None,
             });
         let (path, color) = icon.expect("an icon command");
-        assert_eq!(&*path, Icon::Search.path());
+        assert_eq!(&*path, Icon::Search.svg());
         assert_eq!(color, theme.role(ColorRole::Accent));
     }
+}
+
+/// Folds the resolved tokens [`Ui::emit_own`] paints with into its cache key.
+fn fold_paint_style(resolved: &crate::style::ResolvedStyle, hash: &mut crate::hash::Fnv) {
+    hash.write_f32(resolved.border_width);
+    for side in resolved.border_sides {
+        hash.write_f32(side);
+    }
+    hash.write_f32(resolved.stroke_width.unwrap_or(-1.0));
+    hash.write_u8(resolved.radius as u8);
+    hash.write_u8(resolved.elevation_level as u8);
+    hash.write_u8(resolved.tone as u8);
+    let text = resolved.text.style;
+    hash.write_f32(text.size);
+    hash.write_f32(text.line_height);
+    hash.write_f32(text.tracking);
+    hash.write_u32(u32::from(text.weight));
+    hash.write_bool(text.tabular);
 }
