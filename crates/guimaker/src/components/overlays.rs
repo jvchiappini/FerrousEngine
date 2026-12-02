@@ -949,11 +949,17 @@ fn toast_icon(status: Status) -> Icon {
 pub fn toast<Msg: Clone>(value: &Toast, dismiss: Option<Msg>) -> Element<Msg> {
     let size = ControlSize::Md;
     let status_spec = StateSpec::tone(value.status.tone());
-    let mut copy = Element::column().gap(Spacing::S1).grow().child(
-        text::<Msg>(value.title.as_str())
-            .text_role(TypeRole::BodyStrong)
-            .tone(Tone::Default),
-    );
+    // The copy may shrink below its one-line width so a long title wraps
+    // inside the toast instead of pushing the dismiss button out of it.
+    let mut copy = Element::column()
+        .gap(Spacing::S1)
+        .grow()
+        .min_width(Spacing::S0)
+        .child(
+            text::<Msg>(value.title.as_str())
+                .text_role(TypeRole::BodyStrong)
+                .tone(Tone::Default),
+        );
     if let Some(body) = value.body.as_deref() {
         copy = copy.child(
             text::<Msg>(body)
@@ -974,13 +980,16 @@ pub fn toast<Msg: Clone>(value: &Toast, dismiss: Option<Msg>) -> Element<Msg> {
         .child(icon_box(toast_icon(value.status), size, status_spec))
         .child(copy);
     if let Some(message) = dismiss {
-        row = row.child(icon_button(
-            Icon::Close,
-            "Dismiss",
-            ButtonVariant::Ghost,
-            ControlSize::Sm,
-            message,
-        ));
+        row = row.child(
+            icon_button(
+                Icon::Close,
+                "Dismiss",
+                ButtonVariant::Ghost,
+                ControlSize::Sm,
+                message,
+            )
+            .shrink(0.0),
+        );
     }
     row
 }

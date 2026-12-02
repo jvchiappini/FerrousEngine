@@ -454,3 +454,39 @@ fn an_anchored_menu_stretches_every_row_to_its_widest() {
         );
     }
 }
+
+#[test]
+fn a_long_toast_wraps_its_title_and_keeps_its_dismiss_button() {
+    let long = Toast::new(
+        "write-through failed: the program changed on disk while the edit was in flight",
+        Status::Danger,
+    );
+    let view: Element<()> = Element::column()
+        .width(SizeSpec::Px(320.0))
+        .height(SizeSpec::Px(400.0))
+        .child(toast_stack([long], |_| ()));
+    let ui = paint(&view);
+    let findings: Vec<_> = guimaker::lint::lint(&ui)
+        .into_iter()
+        .filter(|finding| finding.severity != guimaker::lint::Severity::Info)
+        .collect();
+    assert!(findings.is_empty(), "{findings:#?}");
+    let stack = ui.tree().find_key("toast_stack").expect("stack");
+    let row = ui.tree().nodes[stack.index()].children[0];
+    let children = &ui.tree().nodes[row.index()].children;
+    let copy = ui.layout().rect(children[1]);
+    let dismiss = ui.layout().rect(children[2]);
+    let row_rect = ui.layout().rect(row);
+    assert!(
+        dismiss.right() <= row_rect.right(),
+        "{dismiss:?} inside {row_rect:?}"
+    );
+    assert!(
+        dismiss.width >= 24.0,
+        "the dismiss button keeps its size: {dismiss:?}"
+    );
+    assert!(
+        copy.height > 24.0,
+        "the title wraps onto a second line: {copy:?}"
+    );
+}
