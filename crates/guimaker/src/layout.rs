@@ -1045,6 +1045,26 @@ fn taffy_style(
     };
     let mut width = dimension(style.width, fill_width);
     let mut height = dimension(style.height, fill_height);
+    // `Fill` on the cross axis of a flow parent is a stretch, not `100%`: a
+    // percentage of a content-sized parent (a `Hug` menu, an anchored popup)
+    // is indefinite and taffy resolves it as `auto`, so each child would keep
+    // its own content width. A stretch resolves against the parent's final
+    // size. An explicit `align_self` still wins, and absolute children keep
+    // the percentage (taffy does not stretch them).
+    if !absolute && !is_root && style.align_self.is_none() {
+        let cross_fill = match parent_direction {
+            Direction::Column => matches!(style.width, SizeSpec::Fill),
+            Direction::Row => matches!(style.height, SizeSpec::Fill),
+        };
+        if cross_fill {
+            if parent_direction == Direction::Column {
+                width = Dimension::Auto;
+            } else {
+                height = Dimension::Auto;
+            }
+            output.align_self = Some(AlignSelf::Stretch);
+        }
+    }
     if is_root {
         if matches!(style.width, SizeSpec::Auto | SizeSpec::Hug | SizeSpec::Fill) {
             width = Dimension::Percent(1.0);

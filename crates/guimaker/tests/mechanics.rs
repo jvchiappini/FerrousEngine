@@ -413,3 +413,44 @@ fn hovering_the_main_window_does_not_dirty_an_open_popup() {
     );
     assert!(!ui.overlay_animating(menu));
 }
+
+#[test]
+fn an_anchored_menu_stretches_every_row_to_its_widest() {
+    // A content-sized (`Hug`) menu hosted in an anchored overlay: every `Fill`
+    // row must take the panel's inner width, not its own content width, or
+    // the hover backgrounds end at ragged right edges.
+    let items = [
+        MenuItem::item("New", ()).with_shortcut("Ctrl+N"),
+        MenuItem::item("Save a copy of everything", ()).with_shortcut("Ctrl+Shift+S"),
+        MenuItem::item("Quit", ()),
+    ];
+    let view: Element<()> = Element::row()
+        .width(SizeSpec::Px(800.0))
+        .height(SizeSpec::Px(600.0))
+        .child(
+            Element::overlay()
+                .child(
+                    Element::row()
+                        .key("anchor")
+                        .width(SizeSpec::Px(60.0))
+                        .height(SizeSpec::Px(28.0)),
+                )
+                .child(menu(&items, None).overlay_on(0, guimaker::overlay::Side::Bottom, 4.0)),
+        );
+    let ui = paint(&view);
+    let panel_id = ui.tree().find_key("menu").expect("menu");
+    let panel = ui.layout().rect(panel_id);
+    let rows: Vec<_> = ui.tree().nodes[panel_id.index()]
+        .children
+        .iter()
+        .map(|&child| ui.layout().rect(child))
+        .collect();
+    assert_eq!(rows.len(), 3);
+    let inner = panel.width - 2.0 * Spacing::S1.px();
+    for row in &rows {
+        assert!(
+            (row.width - inner).abs() < 0.5,
+            "row {row:?} does not fill the {inner} px inside of {panel:?}"
+        );
+    }
+}

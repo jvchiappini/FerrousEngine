@@ -550,3 +550,7 @@ Every rewrite records its reason here.
 - 1796165147 `toggle-button-light-1280x800-1.5.png`: text boxes round up to 1/8 px steps (exact f32 sums, so a wrapping row never breaks a line it measured as fitting) instead of the physical grid (T-GUI-0002)
 - 1796165150 `toolbar-dark-1280x800-1.5.png`: text boxes round up to 1/8 px steps (exact f32 sums, so a wrapping row never breaks a line it measured as fitting) instead of the physical grid (T-GUI-0002)
 - 1796165153 `toolbar-light-1280x800-1.5.png`: text boxes round up to 1/8 px steps (exact f32 sums, so a wrapping row never breaks a line it measured as fitting) instead of the physical grid (T-GUI-0002)
+- 1796211081 `layer-stack-light-1280x800-1.5.png`: Fill on the cross axis is a stretch: the open submenu's rows fill the content-sized panel, so its shortcut column ends at the same inset as the parent menu's
+- 1796211082 `layer-stack-dark-1280x800-1.5.png`: Fill on the cross axis is a stretch: the open submenu's rows fill the content-sized panel, so its shortcut column ends at the same inset as the parent menu's
+- 1796211480 `menu-light-1280x800-1.5.png`: Fill on the cross axis is a stretch: the open submenu's rows fill the content-sized panel, so its shortcut column ends at the same inset as the parent menu's
+- 1796211481 `menu-dark-1280x800-1.5.png`: Fill on the cross axis is a stretch: the open submenu's rows fill the content-sized panel, so its shortcut column ends at the same inset as the parent menu's
