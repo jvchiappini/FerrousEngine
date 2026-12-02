@@ -281,6 +281,13 @@ impl OffscreenTarget {
     /// The format is not validated here; readback validates it and returns
     /// [`ReadbackError::UnsupportedFormat`] instead of panicking.
     pub fn new(device: &wgpu::Device, width: u32, height: u32, format: TextureFormat) -> Self {
+        // The non-sRGB view is the cheap sRGB-blend path; the view format must
+        // be declared here or `render_to_texture_view` cannot create it.
+        let encoded_format = match format {
+            TextureFormat::Bgra8UnormSrgb => TextureFormat::Bgra8Unorm,
+            TextureFormat::Rgba8UnormSrgb => TextureFormat::Rgba8Unorm,
+            other => other,
+        };
         let texture = device.create_texture(&TextureDescriptor {
             label: Some("2D Headless Offscreen Target"),
             size: Extent3d {
@@ -296,7 +303,7 @@ impl OffscreenTarget {
                 | TextureUsages::COPY_SRC
                 | TextureUsages::COPY_DST
                 | TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
+            view_formats: &[encoded_format],
         });
         let view = texture.create_view(&TextureViewDescriptor::default());
 
@@ -761,6 +768,9 @@ impl Pure2dHarness {
             crate::RendererMode::Pure2D,
         );
         renderer.enable_pure_2d(clear);
+        // The target declares the non-sRGB view format, so the cheap sRGB
+        // path can draw straight into it instead of allocating a root.
+        renderer.set_pure2d_encoded_view_supported(true);
 
         let (readback_slots, slots_allocated) =
             Self::allocate_slots(&renderer.context.device, width, height, slots);

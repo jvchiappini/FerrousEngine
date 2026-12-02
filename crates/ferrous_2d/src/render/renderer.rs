@@ -262,7 +262,10 @@ pub struct Renderer2d {
     /// Blend and interpolation space sent to the fragment shaders
     /// (`Uniform2d::settings.x`).
     blend_space: AtomicU32,
-    /// Dash table (16 patterns × up to 8 lengths, metres). Index 0 is unused.
+    /// The pipeline configuration the banks are built from. `set_output_format`
+    /// rewrites it and rebuilds the banks when the draw target changes.
+    pipeline_config: PipelineConfig,
+    /// Dash table (16 patterns Ãƒâ€” up to 8 lengths, metres). Index 0 is unused.
     /// Written rarely (pattern registration), read every frame when the
     /// camera uniform is uploaded.
     dash_table: Mutex<[[f32; 8]; 16]>,
@@ -664,6 +667,7 @@ impl Renderer2d {
             Subsystem::Renderer2d,
         );
 
+        let pipeline_config = config.clone();
         Self {
             device,
             pipeline,
@@ -712,6 +716,7 @@ impl Renderer2d {
             pixel_ratio_bits: AtomicU32::new(1.0f32.to_bits()),
             legacy_2d: AtomicU32::new(0),
             blend_space: AtomicU32::new(0),
+            pipeline_config: pipeline_config.clone(),
             dash_table: Mutex::new([[0.0; 8]; 16]),
             gradient_table: Mutex::new(Vec::new()),
             grid_pipeline,
@@ -851,6 +856,7 @@ impl Renderer2d {
             &grid_uniform_buffer,
         );
 
+        let pipeline_config = config.clone();
         Self {
             device,
             pipeline: LazyPipeline::lazy(config.clone(), build_sprite_pipeline, "2D sprite"),
@@ -899,6 +905,7 @@ impl Renderer2d {
             pixel_ratio_bits: AtomicU32::new(1.0f32.to_bits()),
             legacy_2d: AtomicU32::new(0),
             blend_space: AtomicU32::new(0),
+            pipeline_config: pipeline_config.clone(),
             dash_table: Mutex::new([[0.0; 8]; 16]),
             gradient_table: Mutex::new(Vec::new()),
             grid_pipeline: LazyPipeline::lazy(config, build_grid_pipeline, "2D grid"),
@@ -999,6 +1006,31 @@ impl Renderer2d {
             1 => BlendSpace2d::Srgb,
             _ => BlendSpace2d::Linear,
         }
+    }
+
+    /// The colour format the pipeline banks were built for.
+    #[must_use]
+    pub fn output_format(&self) -> wgpu::TextureFormat {
+        self.pipeline_config.output_format
+    }
+
+    /// Rebuilds the pipeline banks for another draw format.
+    ///
+    /// Only the first draw kind of a frame changes the target when the blend
+    /// space or the encoded-view path flips; the instance buffers, camera
+    /// bind groups, font atlases and texture bind groups are format
+    /// independent and survive the rebuild.
+    pub fn set_output_format(&mut self, format: wgpu::TextureFormat) {
+        if self.pipeline_config.output_format == format {
+            return;
+        }
+        self.pipeline_config.output_format = format;
+        let config = self.pipeline_config.clone();
+        self.pipeline = LazyPipeline::lazy(config.clone(), build_sprite_pipeline, "2D sprite");
+        self.shape_pipeline = LazyPipeline::lazy(config.clone(), build_shape_pipeline, "2D shape");
+        self.text_pipeline = LazyPipeline::lazy(config.clone(), build_text_pipeline, "2D text");
+        self.mesh_pipeline = LazyPipeline::lazy(config.clone(), build_mesh_pipeline, "2D mesh");
+        self.grid_pipeline = LazyPipeline::lazy(config, build_grid_pipeline, "2D grid");
     }
 
     /// Registers a shader dash pattern. `id` must be `1..=15` (`0` = solid).

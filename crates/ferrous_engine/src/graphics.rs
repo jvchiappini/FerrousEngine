@@ -391,7 +391,7 @@ pub(crate) struct DeviceInit {
 
 #[cfg(not(target_arch = "wasm32"))]
 impl DeviceInit {
-    /// Builds the renderer — the part that can take seconds on a cold driver —
+    /// Builds the renderer Ã¢â‚¬â€ the part that can take seconds on a cold driver Ã¢â‚¬â€
     /// and returns the device parts with it.
     pub(crate) fn build_renderer(mut self) -> (Self, Box<Renderer>) {
         let Some(context) = self.context.take() else {
@@ -410,6 +410,7 @@ impl DeviceInit {
         // path never enables GPU timestamps.
         startup::mark("engine: renderer core built");
         renderer.enable_gpu_timings();
+        renderer.set_pure2d_encoded_view_supported(true);
         startup::mark("engine: renderer built");
         (self, renderer)
     }
@@ -431,8 +432,8 @@ impl GraphicsState {
     /// part, on the caller's thread).
     ///
     /// Uses `probe` when it can present on the window, otherwise selects an
-    /// adapter here, backend by backend. The renderer — the slow part on a cold
-    /// driver, and the only part that can take seconds on DX12 — is built by
+    /// adapter here, backend by backend. The renderer Ã¢â‚¬â€ the slow part on a cold
+    /// driver, and the only part that can take seconds on DX12 Ã¢â‚¬â€ is built by
     /// [`DeviceInit::build_renderer`], so the caller can run it on a worker and
     /// keep its event loop responsive (prompt 17 S3b).
     #[cfg(not(target_arch = "wasm32"))]
@@ -599,7 +600,11 @@ impl GraphicsState {
             height: init.height.max(1),
             present_mode,
             alpha_mode: caps.alpha_modes[0],
-            view_formats: vec![],
+            view_formats: vec![match format {
+                wgpu::TextureFormat::Bgra8UnormSrgb => wgpu::TextureFormat::Bgra8Unorm,
+                wgpu::TextureFormat::Rgba8UnormSrgb => wgpu::TextureFormat::Rgba8Unorm,
+                other => other,
+            }],
             // Kept at wgpu's default 2 on purpose. A lower value (1) removes
             // the spare queued frame but changes pacing instead of reducing
             // latency: the CPU then blocks in `get_current_texture` on the
@@ -758,7 +763,11 @@ impl GraphicsState {
             height: height.max(1),
             present_mode,
             alpha_mode: caps.alpha_modes[0],
-            view_formats: vec![],
+            view_formats: vec![match format {
+                wgpu::TextureFormat::Bgra8UnormSrgb => wgpu::TextureFormat::Bgra8Unorm,
+                wgpu::TextureFormat::Rgba8UnormSrgb => wgpu::TextureFormat::Rgba8Unorm,
+                other => other,
+            }],
             // Same reasoning as the desktop path: 2 is wgpu's default and the
             // extra queued frame keeps a slow frame from starving the
             // swapchain. Pacing is chosen with the present mode, not here.
@@ -776,6 +785,7 @@ impl GraphicsState {
             mode,
         ));
         renderer.enable_gpu_timings();
+        renderer.set_pure2d_encoded_view_supported(true);
         startup::mark("engine: renderer built");
 
         Self {

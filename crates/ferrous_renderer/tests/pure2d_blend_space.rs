@@ -322,3 +322,80 @@ fn a_layered_frame_keeps_the_dark_clear_in_both_spaces() {
         );
     }
 }
+
+#[test]
+fn a_linear_frame_allocates_no_root() {
+    let _guard = GPU_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    let mut h = harness().expect("a usable adapter");
+    h.renderer_mut().set_blend_space_2d(BlendSpace2d::Linear);
+    h.set_clear_color(wgpu::Color {
+        r: 1.0,
+        g: 1.0,
+        b: 1.0,
+        a: 1.0,
+    });
+    h.begin_frame();
+    h.draw_shape(half_covered_rect([0.0, 0.0, 0.0, 1.0]));
+    h.render_frame_blocking();
+    assert!(
+        !h.renderer().pure2d_root_allocated(),
+        "a linear frame must not allocate the sRGB root"
+    );
+    assert_eq!(h.read_pixel(50, 32)[0].abs_diff(188), 0);
+}
+
+#[test]
+fn the_srgb_encoded_view_matches_the_root_fallback() {
+    let _guard = GPU_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    let scene = |encoded: bool| {
+        let mut h = harness().expect("a usable adapter");
+        h.renderer_mut().set_pure2d_encoded_view_supported(encoded);
+        h.renderer_mut().set_blend_space_2d(BlendSpace2d::Srgb);
+        h.set_clear_color(wgpu::Color {
+            r: 1.0,
+            g: 1.0,
+            b: 1.0,
+            a: 1.0,
+        });
+        h.begin_frame();
+        h.draw_shape(half_covered_rect([0.0, 0.0, 0.0, 1.0]));
+        h.draw_shape(ShapeInstance::rect(
+            Vec2::new(-20.0, 10.0),
+            Vec2::splat(24.0),
+            [0.2, 0.5, 0.9, 0.5],
+        ));
+        h.render_frame_blocking();
+        let pixels = h.read_pixels();
+        (pixels, h.renderer().pure2d_root_allocated())
+    };
+    let (encoded, encoded_root) = scene(true);
+    let (fallback, fallback_root) = scene(false);
+    assert!(!encoded_root, "the encoded view must not allocate a root");
+    assert!(fallback_root, "the fallback must allocate a root");
+    assert_eq!(
+        encoded, fallback,
+        "encoded-view and root pixels must be identical"
+    );
+}
+
+#[test]
+fn the_root_is_retired_after_linear_frames() {
+    let _guard = GPU_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    let mut h = harness().expect("a usable adapter");
+    // First sRGB frame with the fallback so a root exists.
+    h.renderer_mut().set_pure2d_encoded_view_supported(false);
+    h.renderer_mut().set_blend_space_2d(BlendSpace2d::Srgb);
+    h.begin_frame();
+    h.render_frame_blocking();
+    assert!(h.renderer().pure2d_root_allocated());
+    // Then linear frames; the root goes away after eight of them.
+    h.renderer_mut().set_blend_space_2d(BlendSpace2d::Linear);
+    for _ in 0..9 {
+        h.begin_frame();
+        h.render_frame_blocking();
+    }
+    assert!(
+        !h.renderer().pure2d_root_allocated(),
+        "the root must be released after the linear frames"
+    );
+}

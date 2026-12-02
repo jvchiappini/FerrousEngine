@@ -557,8 +557,14 @@ impl<A: FerrousApp + 'static> Runner<A> {
                         .render_to_view(&mut encoder, &view, Some(gui_batch)),
                 }
             } else {
-                gfx.renderer
-                    .render_to_view(&mut encoder, &view, Some(gui_batch));
+                // Pass the acquired texture as well as its sRGB view so the
+                // 2D pass can make the non-sRGB view for the cheap sRGB path.
+                gfx.renderer.render_to_texture_view(
+                    &mut encoder,
+                    &frame.texture,
+                    &view,
+                    Some(gui_batch),
+                );
             }
 
             // Si el motor está en "Modo Exportación", inyectar la copia al readback buffer.

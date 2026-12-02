@@ -86,6 +86,13 @@ use crate::scene::culling::Frustum;
 use crate::scene::scene_data::SceneData;
 use ferrous_core::context::EngineContext;
 
+/// Frames without an sRGB root after which the root is released.
+///
+/// A composition that switches back to linear (or to the encoded-view path)
+/// stops paying the 16 MB root after this many frames.  Eight frames cover a
+/// short A/B toggle without churning the allocation.
+const ROOT_RETIRE_FRAMES_2D: u32 = 8;
+
 /// Controls which passes are executed each frame.
 ///
 /// | Mode | World / Post-process | UI |
@@ -969,6 +976,8 @@ pub struct Renderer2dSlot {
     pending_pixel_ratio_bits: std::sync::atomic::AtomicU32,
     pending_legacy: std::sync::atomic::AtomicU32,
     pending_blend_space: std::sync::atomic::AtomicU32,
+    /// Draw format requested before the slot was built.
+    pending_output_format: std::sync::Mutex<Option<wgpu::TextureFormat>>,
     pending_dash: std::sync::Mutex<[[f32; 8]; 16]>,
     pending_gradient: Vec<[f32; 4]>,
     pending_grid: Option<ferrous_2d::render::types::Grid2dParams>,
@@ -996,6 +1005,7 @@ impl Renderer2dSlot {
             pending_pixel_ratio_bits: std::sync::atomic::AtomicU32::new(1.0f32.to_bits()),
             pending_legacy: std::sync::atomic::AtomicU32::new(0),
             pending_blend_space: std::sync::atomic::AtomicU32::new(0),
+            pending_output_format: std::sync::Mutex::new(None),
             pending_dash: std::sync::Mutex::new([[0.0; 8]; 16]),
             pending_gradient: Vec::new(),
             pending_grid: None,
@@ -1009,9 +1019,14 @@ impl Renderer2dSlot {
     fn materialize(&self) -> &Renderer2d {
         self.cell.get_or_init(|| {
             let start = std::time::Instant::now();
+            let format = self
+                .pending_output_format
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .unwrap_or(self.format);
             let mut renderer = Renderer2d::new_lazy(
                 self.device.clone(),
-                self.format,
+                format,
                 self.depth_format,
                 self.sample_count,
                 1024,
@@ -1071,6 +1086,18 @@ impl Renderer2dSlot {
             .store(space.code(), std::sync::atomic::Ordering::Relaxed);
         if let Some(renderer) = self.cell.get_mut() {
             renderer.set_blend_space(space);
+        }
+    }
+
+    /// Requests a draw format, rebuilding the banks if the renderer is built.
+    pub fn set_output_format(&mut self, format: wgpu::TextureFormat) {
+        if let Some(renderer) = self.cell.get_mut() {
+            renderer.set_output_format(format);
+        } else {
+            *self
+                .pending_output_format
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(format);
         }
     }
 
@@ -1486,6 +1513,17 @@ pub struct Renderer {
     two_d_root: Option<PresentTarget>,
     /// The one-pass present that writes the root to the real target.
     two_d_present: Option<PresentPipeline>,
+    /// `true` when the caller can hand a non-sRGB view of the target to the
+    /// 2D pass (the cheaper sRGB path). Set by the harness and the runner.
+    pure2d_encoded_view: bool,
+    /// The format the current Pure2D frame draws into (linear direct target,
+    /// non-sRGB encoded view, or the `Rgba16Float` root).
+    pure2d_active_format: wgpu::TextureFormat,
+    /// Consecutive frames the root was not needed; it is retired after
+    /// [`ROOT_RETIRE_FRAMES_2D`] so a linear/encoded editor pays nothing.
+    pure2d_root_idle_frames: u32,
+    /// The space the current frame actually blends in (after any fallback).
+    pure2d_frame_space: BlendSpace2d,
 
     // -- Deferred 3-D state (prompt 17 S4) -------------------------------------
     /// HDRI path kept so the deferred world pass can build its IBL resources.
@@ -1928,6 +1966,10 @@ impl Renderer {
             pure2d_format,
             two_d_root: None,
             two_d_present: None,
+            pure2d_encoded_view: false,
+            pure2d_active_format: format,
+            pure2d_root_idle_frames: 0,
+            pure2d_frame_space: BlendSpace2d::Linear,
             #[cfg(any(feature = "render-3d", not(feature = "flat2d")))]
             hdri_path: hdri_path.map(std::path::Path::to_path_buf),
             clear_color: wgpu::Color {
@@ -3992,30 +4034,87 @@ impl Renderer {
         // Sin Prepass, SSAO, WorldPass, Gizmos, Particles, PostFX ni tone-mapping.
         // NOTA: camera_system.sync_gpu() ya se llamo arriba, no repetir.
         if self.mode == RendererMode::Pure2D {
-            // Blend space + root: the whole frame draws into the root and is
-            // presented once, so sRGB blending is exact and the GUI keeps its
-            // own sRGB path (prompt 20 P0).
-            self.renderer_2d_pure.set_blend_space(self.blend_space_2d);
-            self.ensure_pure2d_root();
-            let rooted = self.pure2d_rooted && self.two_d_root.is_some();
-            let clear = self.pure2d_clear_color();
-            let (scene_view, scene_texture) = if rooted {
-                // The root lives in `self.two_d_root` and is not mutated while
-                // this frame is encoded; the raw-pointer dance keeps the
-                // immutable borrow disjoint from `&mut self` used below.
-                let root = self
-                    .two_d_root
-                    .as_ref()
-                    .expect("the root exists when `rooted` is true");
-                unsafe {
-                    (
-                        &*(root.view() as *const wgpu::TextureView),
-                        Some(&*(root.texture() as *const wgpu::Texture)),
-                    )
-                }
+            // Three draws are possible for a Pure2D frame:
+            // - Linear: straight into the sRGB target as before (no root, no
+            //   present, no extra memory);
+            // - Srgb with a non-sRGB view of the target: shaders output
+            //   encoded values and the fixed-function blender works in gamma
+            //   space, again with no root;
+            // - Srgb without that view (or `RenderDest::View`): the
+            //   `Rgba16Float` root plus one present pass, the universal
+            //   fallback.
+            let space = self.blend_space_2d;
+            let target_is_srgb = self.format.is_srgb();
+            let use_encoded = space.is_srgb()
+                && self.pure2d_encoded_view
+                && target_texture.is_some()
+                && target_is_srgb;
+            // A non-sRGB target needs no view and no root: encoded values go
+            // straight in.
+            let use_direct_encoded = space.is_srgb() && !target_is_srgb;
+            let use_root =
+                space.is_srgb() && !use_encoded && !use_direct_encoded && self.pure2d_rooted;
+            // If neither path exists (an adapter that cannot blend Rgba16Float
+            // and only a view, not a texture), fall back to linear rather than
+            // double-encoding.
+            let effective_space =
+                if space.is_srgb() && !use_encoded && !use_direct_encoded && !use_root {
+                    BlendSpace2d::Linear
+                } else {
+                    space
+                };
+            let draw_format = if use_encoded {
+                non_srgb_format(self.format)
+            } else if use_root {
+                self.pure2d_format
             } else {
-                (target_view, target_texture)
+                self.format
             };
+            self.pure2d_active_format = draw_format;
+            self.pure2d_frame_space = effective_space;
+            self.renderer_2d_pure.set_blend_space(effective_space);
+            self.renderer_2d_pure.set_output_format(draw_format);
+            if use_root && self.two_d_root.is_none() {
+                self.ensure_pure2d_root();
+            }
+            // Taking the root out keeps every later `&mut self` (the layer
+            // renderer and the GUI pass) free of aliasing tricks.
+            let mut root = self.two_d_root.take();
+            if use_root {
+                self.pure2d_root_idle_frames = 0;
+            } else if root.is_some() {
+                self.pure2d_root_idle_frames = self.pure2d_root_idle_frames.saturating_add(1);
+                if self.pure2d_root_idle_frames >= ROOT_RETIRE_FRAMES_2D {
+                    ferrous_core::memory::unregister_gpu(
+                        "2d:root",
+                        ferrous_core::memory::Subsystem::Renderer2d,
+                    );
+                    root = None;
+                }
+            }
+            let clear = if effective_space.is_srgb() {
+                srgb_clear_color(self.clear_color)
+            } else {
+                self.clear_color
+            };
+            let encoded_view = if use_encoded {
+                target_texture.map(|texture| {
+                    texture.create_view(&wgpu::TextureViewDescriptor {
+                        format: Some(draw_format),
+                        ..Default::default()
+                    })
+                })
+            } else {
+                None
+            };
+            let (scene_view, scene_texture): (&wgpu::TextureView, Option<&wgpu::Texture>) =
+                if let Some(view) = encoded_view.as_ref() {
+                    (view, target_texture)
+                } else if let Some(root) = root.as_ref() {
+                    (root.view(), Some(root.texture()))
+                } else {
+                    (target_view, target_texture)
+                };
             // First Pure2D frame: build the swapchain 2-D pipeline set now.
             self.renderer_2d_pure.ensure();
             // Subir la camara al renderer 2D puro
@@ -4658,21 +4757,24 @@ impl Renderer {
             } // end non-layered Pure2D path
 
             // Present the root once into the real sRGB target, before the GUI
-            // pass draws on top. In linear mode this is an identity copy (the
-            // target's hardware encode does the conversion); in sRGB mode it
-            // decodes the already display-referred root.
-            if rooted {
-                let present = self
-                    .two_d_present
-                    .as_ref()
-                    .expect("the present pipeline exists with the root");
-                let root = self
-                    .two_d_root
-                    .as_ref()
-                    .expect("the root exists when `rooted` is true");
-                let timing = self.gpu_timings.pass("Pure2D Present Pass");
-                present.encode(encoder, root, target_view, self.blend_space_2d);
-                drop(timing);
+            // pass draws on top. The root path is the fallback for sRGB when
+            // no encoded view is available; linear and encoded-view frames
+            // write the target directly.
+            if use_root {
+                if let Some(root) = root.as_ref() {
+                    let present = self
+                        .two_d_present
+                        .as_ref()
+                        .expect("the present pipeline exists with the root");
+                    let timing = self.gpu_timings.pass("Pure2D Present Pass");
+                    present.encode(encoder, root, target_view, effective_space);
+                    drop(timing);
+                }
+            }
+            // Put the root back only while it is still wanted; a retired one
+            // stays dropped so a linear/encoded editor pays no memory.
+            if root.is_some() {
+                self.two_d_root = root;
             }
 
             // Limpiar el sprite batcher para el siguiente frame
@@ -5389,6 +5491,38 @@ impl Renderer {
     #[must_use]
     pub fn pure2d_target_format(&self) -> wgpu::TextureFormat {
         self.pure2d_format
+    }
+
+    /// Declares whether the caller can hand a non-sRGB view of the target to
+    /// the Pure2D pass.
+    ///
+    /// The cheaper sRGB path draws sRGB-encoded values straight into a
+    /// non-sRGB view of the swapchain (or the headless target), exactly like
+    /// the root path but without the 16 MB texture and the present pass.  The
+    /// caller must create textures whose `view_formats` include
+    /// `non_srgb(format)`; the harness and the engine runner do.  Default
+    /// `false`, which keeps the root as the fallback.
+    pub fn set_pure2d_encoded_view_supported(&mut self, supported: bool) {
+        self.pure2d_encoded_view = supported;
+        self.mark_dirty();
+    }
+
+    /// Whether the encoded-view path has been declared supported.
+    #[must_use]
+    pub fn pure2d_encoded_view_supported(&self) -> bool {
+        self.pure2d_encoded_view
+    }
+
+    /// Whether an sRGB root is currently allocated (test/diagnostic hook).
+    #[must_use]
+    pub fn pure2d_root_allocated(&self) -> bool {
+        self.two_d_root.is_some()
+    }
+
+    /// The format the current Pure2D frame draws into.
+    #[must_use]
+    pub fn pure2d_active_format(&self) -> wgpu::TextureFormat {
+        self.pure2d_active_format
     }
 
     /// Configure global atmosphere settings (fog and exposure).
@@ -7060,8 +7194,8 @@ impl Renderer {
         // (adaptive leading-blur factor or the explicit P5 override) when its
         // texture is created.  The identity scale keeps today's pixels.
         let (layer_width, layer_height) = (self.width, self.height);
-        let target_format = if self.mode == RendererMode::Pure2D && self.pure2d_rooted {
-            self.pure2d_format
+        let target_format = if self.mode == RendererMode::Pure2D {
+            self.pure2d_active_format
         } else {
             self.format
         };
@@ -7283,7 +7417,7 @@ impl Renderer {
     /// the `Rgba16Float` root stores display-referred values, so the clear is
     /// encoded first; in linear space (or the direct path) it is unchanged.
     fn pure2d_clear_color(&self) -> wgpu::Color {
-        if self.pure2d_rooted && self.blend_space_2d.is_srgb() {
+        if self.pure2d_frame_space.is_srgb() {
             srgb_clear_color(self.clear_color)
         } else {
             self.clear_color
@@ -8406,6 +8540,19 @@ fn encode_effect_composite(
 /// formats here) so the inventory matches what wgpu allocates instead of
 /// assuming RGBA8.  A format whose copy size is unknown (`Depth24Plus`) falls
 /// back to 4 bytes; the engine does not create one.
+/// The non-sRGB view format of an sRGB target (identity otherwise).
+///
+/// A non-sRGB view lets the sRGB blend space write display-referred bytes
+/// straight to the swapchain/headless target, with the fixed-function blender
+/// working in gamma space and no root or present pass.
+fn non_srgb_format(format: wgpu::TextureFormat) -> wgpu::TextureFormat {
+    match format {
+        wgpu::TextureFormat::Bgra8UnormSrgb => wgpu::TextureFormat::Bgra8Unorm,
+        wgpu::TextureFormat::Rgba8UnormSrgb => wgpu::TextureFormat::Rgba8Unorm,
+        other => other,
+    }
+}
+
 /// Exact piecewise sRGB encode of one linear channel, in `0..=1`.
 fn srgb_encode_channel(value: f64) -> f64 {
     let c = value.clamp(0.0, 1.0);
