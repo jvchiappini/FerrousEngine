@@ -574,6 +574,21 @@ fn append_ellipsis(
         let removed = shape.glyphs.pop().expect("checked non-empty");
         kept_end = removed.byte_start;
     }
+    // The ellipsis follows the last visible character: "Open …" reads as a
+    // gap, "Open…" as a cut word.
+    let start = line.start.min(text.len());
+    let trimmed = text
+        .get(start..kept_end.min(text.len()))
+        .map_or(kept_end, |kept| start + kept.trim_end().len());
+    while shape.glyphs.len() > line.glyph_start
+        && shape
+            .glyphs
+            .last()
+            .is_some_and(|glyph| glyph.byte_start >= trimmed)
+    {
+        shape.glyphs.pop();
+    }
+    kept_end = kept_end.min(trimmed);
     let kept = text
         .get(line.start.min(text.len())..kept_end.min(text.len()))
         .unwrap_or("");
@@ -648,6 +663,31 @@ mod tests {
         assert_eq!(shape.lines.len(), 2);
         assert!(shape.truncated);
         assert_eq!(shape.glyphs.last().map(|glyph| glyph.ch), Some('\u{2026}'));
+    }
+
+    /// A cut that lands after a space puts the ellipsis right after the word.
+    #[test]
+    fn the_end_ellipsis_follows_the_last_visible_character() {
+        let mut system = FerrousTextSystem::new();
+        let full = system.shape("Open externally", style(14.0), None).width;
+        let word = system.shape("Open ", style(14.0), None).width;
+        let dots = system.shape("\u{2026}", style(14.0), None).width;
+        // Room for "Open " and the ellipsis, not for the next letter.
+        let limit = (word + dots + 1.0).min(full - 1.0);
+        let shape = system.shape_clamped(
+            "Open externally",
+            style(14.0),
+            Some(limit),
+            Some(1),
+            Ellipsis::End,
+        );
+        assert!(shape.truncated);
+        let line = &shape.lines[0];
+        assert_eq!(&"Open externally"[line.start..line.end], "Open");
+        let ellipsis = shape.glyphs.last().expect("glyphs");
+        assert_eq!(ellipsis.ch, '\u{2026}');
+        let open = system.shape("Open", style(14.0), None).width;
+        assert!((ellipsis.x - open).abs() < 0.5, "{} vs {open}", ellipsis.x);
     }
 
     #[test]

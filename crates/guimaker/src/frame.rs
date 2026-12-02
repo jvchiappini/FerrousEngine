@@ -403,6 +403,8 @@ impl<Msg: Clone> Ui<Msg> {
 
         let view_hash = crate::view::hash_element(root);
         let rebuilt = view_hash != self.view_hash || self.tree.is_empty();
+        // The pointer's nodes are found again by path in the new tree.
+        let pointer = rebuilt.then(|| self.input.pointer_paths(&self.tree));
         if rebuilt {
             self.tree.rebuild(root);
             self.view_hash = self.tree.view_hash;
@@ -431,7 +433,10 @@ impl<Msg: Clone> Ui<Msg> {
         if rebuilt || layout_damage || structure_changed || self.index.rebuilds() == 0 {
             self.index.rebuild(&self.tree, self.engine.rects());
             self.index_structure = self.tree.structure_hash;
-            self.input.invalidate();
+            // Without a rebuild the ids still name the same nodes.
+            if let Some(paths) = pointer {
+                self.input.rebind_pointer(&self.tree, paths);
+            }
             self.focus.rebuild(&self.tree, self.input.focus_scope());
             self.input.rebind_focus(&self.tree, self.store.focus());
         }
@@ -1271,6 +1276,7 @@ impl<Msg: Clone> Ui<Msg> {
                         lines: Arc::from(shape.lines.as_slice()),
                         style: resolved.text.style,
                         spans: Arc::from(spans),
+                        ellipsis: TextRun::end_ellipsis(shape),
                     },
                 });
                 // A real caret rect at the shaped glyph position, drawn over

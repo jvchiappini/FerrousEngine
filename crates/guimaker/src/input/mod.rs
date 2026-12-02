@@ -402,12 +402,62 @@ impl InputState {
         });
     }
 
+    /// The tree paths of the hovered, pressed and captured nodes, read
+    /// before a rebuild so [`Self::rebind_pointer`] can find them again.
+    #[must_use]
+    pub fn pointer_paths<Msg>(&self, tree: &Tree<Msg>) -> PointerPaths {
+        let path = |id: Option<NodeId>| id.and_then(|id| tree.node(id)).map(|node| node.path_hash);
+        PointerPaths {
+            hovered: path(self.hovered),
+            pressed: path(self.pressed),
+            captured: path(self.captured),
+        }
+    }
+
+    /// Re-resolves the hovered, pressed and captured node ids after a tree
+    /// rebuild (one scan). A view that changes between a press and its
+    /// release (a running clock, a playhead readout) still delivers the
+    /// click, and the hover and press flags in the store are cleared by the
+    /// node that set them; a node that is gone is forgotten.
+    pub fn rebind_pointer<Msg>(&mut self, tree: &Tree<Msg>, paths: PointerPaths) {
+        self.hovered = None;
+        self.pressed = None;
+        self.captured = None;
+        if paths == PointerPaths::default() {
+            return;
+        }
+        for node in &tree.nodes {
+            let path = Some(node.path_hash);
+            if path == paths.hovered {
+                self.hovered = Some(node.id);
+            }
+            if path == paths.pressed {
+                self.pressed = Some(node.id);
+            }
+            if path == paths.captured {
+                self.captured = Some(node.id);
+            }
+        }
+    }
+
     /// Forgets the hover, press and capture after a layout change.
     pub fn invalidate(&mut self) {
         self.hovered = None;
         self.pressed = None;
         self.captured = None;
     }
+}
+
+/// The tree paths of the pointer's nodes across a rebuild; see
+/// [`InputState::pointer_paths`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PointerPaths {
+    /// The hovered node's path.
+    pub hovered: Option<u64>,
+    /// The pressed node's path.
+    pub pressed: Option<u64>,
+    /// The capturing node's path.
+    pub captured: Option<u64>,
 }
 
 /// Everything the router touches, borrowed from [`crate::frame::Ui`].

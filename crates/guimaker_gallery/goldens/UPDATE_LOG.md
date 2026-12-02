@@ -554,3 +554,5 @@ Every rewrite records its reason here.
 - 1796211082 `layer-stack-dark-1280x800-1.5.png`: Fill on the cross axis is a stretch: the open submenu's rows fill the content-sized panel, so its shortcut column ends at the same inset as the parent menu's
 - 1796211480 `menu-light-1280x800-1.5.png`: Fill on the cross axis is a stretch: the open submenu's rows fill the content-sized panel, so its shortcut column ends at the same inset as the parent menu's
 - 1796211481 `menu-dark-1280x800-1.5.png`: Fill on the cross axis is a stretch: the open submenu's rows fill the content-sized panel, so its shortcut column ends at the same inset as the parent menu's
+- 1796230597 `icons-light-1280x800-1.5.png`: truncated labels draw their end ellipsis (Open..., Jump to...)
+- 1796230599 `icons-dark-1280x800-1.5.png`: truncated labels draw their end ellipsis (Open..., Jump to...)

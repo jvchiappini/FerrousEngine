@@ -80,6 +80,26 @@ pub struct TextRun {
     pub style: TextStyle,
     /// The span colours and emphasis.
     pub spans: Arc<[TextSpanStyle]>,
+    /// The x offset (from the line start) of the end ellipsis the shaper
+    /// appended to the last line, when the run was truncated. The lines'
+    /// byte ranges stop before it, so the adapter draws `\u{2026}` here.
+    pub ellipsis: Option<f32>,
+}
+
+impl TextRun {
+    /// The end ellipsis of a shaped run: its x on the last line, when the
+    /// shaper appended one (a glyph that covers no text).
+    #[must_use]
+    pub fn end_ellipsis(shape: &crate::text::TextShape) -> Option<f32> {
+        let line = shape.lines.last()?;
+        shape
+            .glyphs
+            .get(line.glyph_start..line.glyph_end)?
+            .last()
+            .filter(|glyph| glyph.ch == '\u{2026}' && glyph.byte_start == glyph.byte_end)
+            .filter(|glyph| glyph.byte_start <= line.end)
+            .map(|glyph| glyph.x)
+    }
 }
 
 /// One draw command.

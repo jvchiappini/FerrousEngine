@@ -742,9 +742,29 @@ impl GuiMakerRenderer {
         }
         let tracking = run.style.tracking;
         let base = run.spans.first().map_or(Color::WHITE, |span| span.color);
-        for line in run.lines.iter() {
+        let last = run.lines.len().saturating_sub(1);
+        for (index, line) in run.lines.iter().enumerate() {
             let start = line.start.min(run.text.len());
             let end = line.end.min(run.text.len());
+            if index == last {
+                if let Some(x) = run.ellipsis {
+                    // The shaper cut the line short: the ellipsis is not in
+                    // the text, so it is drawn on its own, in the colour of
+                    // the text it replaces.
+                    let color = run
+                        .spans
+                        .iter()
+                        .find(|span| span.start <= end && end <= span.end)
+                        .map_or(base, |span| span.color);
+                    font.draw_baseline(
+                        gui,
+                        "\u{2026}",
+                        [(rect.x + x) * scale, (rect.y + line.baseline) * scale],
+                        size,
+                        self.color(color),
+                    );
+                }
+            }
             if end <= start {
                 continue;
             }
@@ -1364,6 +1384,7 @@ mod tests {
                     link: false,
                 },
             ]),
+            ellipsis: None,
         };
         let list = display(vec![DrawCommand::Text {
             node: NodeId(9),
@@ -1376,6 +1397,57 @@ mod tests {
         close_slice(&batch.text_quads[0].size, &[20.0, 20.0]);
         close_slice(&batch.text_quads[0].color, &Color::WHITE.to_linear());
         close_slice(&batch.text_quads[1].color, &Color::BLACK.to_linear());
+    }
+
+    /// A truncated run draws the shaper's end ellipsis after the kept text,
+    /// in the colour of the last kept character: the ellipsis is not part of
+    /// the run's text, so drawing the lines alone would cut the word short.
+    #[test]
+    fn draws_the_end_ellipsis_of_a_truncated_run() {
+        let span = |start, end, color| TextSpanStyle {
+            start,
+            end,
+            color,
+            strong: false,
+            mono: false,
+            link: false,
+        };
+        let run = TextRun {
+            text: Arc::from("abcdef"),
+            lines: Arc::from([Line {
+                start: 0,
+                end: 2,
+                width: 30.0,
+                baseline: 14.0,
+                glyph_start: 0,
+                glyph_end: 3,
+            }]),
+            style: TextStyle {
+                size: 10.0,
+                weight: FontWeight::Regular.value(),
+                line_height: 14.0,
+                tracking: 0.0,
+                family: FontFamily::Sans,
+                tabular: false,
+            },
+            spans: Arc::from([span(0, 1, Color::WHITE), span(1, 6, Color::BLACK)]),
+            ellipsis: Some(20.0),
+        };
+        let list = display(vec![DrawCommand::Text {
+            node: NodeId(9),
+            rect: Rect::new(4.0, 0.0, 100.0, 20.0),
+            run,
+        }]);
+        let batch = encode_to_batch(&list, 2.0);
+        // "a", "b", then the ellipsis at the shaped x (scaled by 2).
+        assert_eq!(batch.text_quads.len(), 3);
+        let ellipsis = batch
+            .text_quads
+            .iter()
+            .max_by(|a, b| a.pos[0].total_cmp(&b.pos[0]))
+            .expect("quads");
+        close(ellipsis.pos[0], (4.0 + 20.0) * 2.0);
+        close_slice(&ellipsis.color, &Color::BLACK.to_linear());
     }
 
     #[test]

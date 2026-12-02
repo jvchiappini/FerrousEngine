@@ -532,3 +532,52 @@ fn a_data_fill_paints_the_content_colour_over_the_background() {
         "a new colour is a new view"
     );
 }
+
+/// A view that changes between a press and its release (a clock, a playhead
+/// readout) still clicks, and the press flag clears: the press is found again
+/// by its path in the rebuilt tree.
+#[test]
+fn a_click_survives_a_view_that_changes_between_press_and_release() {
+    use guimaker::input::{InputEvent, PointerButton};
+    let view = |tick: u32| {
+        Element::column()
+            .child(text::<u32>(format!("frame {tick}")))
+            .child(
+                Element::row()
+                    .key("button")
+                    .interactive()
+                    .on_click(7)
+                    .width(SizeSpec::Token(Spacing::S12))
+                    .height(SizeSpec::Token(Spacing::S8)),
+            )
+    };
+    let mut ui: Ui<u32> = Ui::new(Theme::dark());
+    ui.set_viewport(Size::new(400.0, 300.0), 1.0);
+    let mut text_system = MetricsTextSystem::new();
+    let mut frame = Frame::new();
+    ui.paint(&view(0), &mut frame, &mut text_system);
+    let id = ui.tree().find_key("button").expect("the button");
+    let rect = ui.layout().rect(id);
+    let position = glam::Vec2::new(rect.x + rect.width / 2.0, rect.y + rect.height / 2.0);
+    let path = ui.tree().node(id).expect("node").path_hash;
+    let mut messages = Vec::new();
+    for (tick, event) in (1_u32..).zip([
+        InputEvent::PointerMoved { position },
+        InputEvent::PointerDown {
+            position,
+            button: PointerButton::Primary,
+        },
+        InputEvent::PointerUp {
+            position,
+            button: PointerButton::Primary,
+        },
+    ]) {
+        ui.push_event(event);
+        ui.paint(&view(tick), &mut frame, &mut text_system);
+        messages.append(&mut frame.messages);
+    }
+    assert_eq!(messages, vec![7]);
+    let state = ui.store().get(path).expect("the button's state");
+    assert!(!state.pressed, "the press flag is cleared on release");
+    assert!(state.hovered, "the pointer still hovers the button");
+}

@@ -148,6 +148,7 @@ fn text_command(theme: &Theme, cursor: Vec2, anchor: Rect, sentence: String) -> 
             lines: Arc::from([line]),
             style,
             spans: Arc::from([span]),
+            ellipsis: None,
         },
     }
 }
