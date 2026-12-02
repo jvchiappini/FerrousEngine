@@ -4048,7 +4048,12 @@ impl Renderer {
             let use_encoded = space.is_srgb()
                 && self.pure2d_encoded_view
                 && target_texture.is_some()
-                && target_is_srgb;
+                && target_is_srgb
+                // Layer-free frames take the cheap encoded view; a frame with
+                // offscreen layers keeps the 16-bit root so the layer
+                // composite is not quantised to 8 bits (that moved golden
+                // pixels by up to 3 codes in the showcase).
+                && !self.frame_uses_layers;
             // A non-sRGB target needs no view and no root: encoded values go
             // straight in.
             let use_direct_encoded = space.is_srgb() && !target_is_srgb;

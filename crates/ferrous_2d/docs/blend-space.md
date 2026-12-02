@@ -18,21 +18,32 @@ Effects, Figma, browsers and SVG renderers is display-referred sRGB.
 
 ## How it is implemented
 
-The Pure2D frame draws into an `Rgba16Float` **root** (the same format the
-layer pool already uses) and a single full-target **present** pass writes the
-root to the real sRGB target. This is what makes the blend space exact:
+A frame takes one of three paths:
 
-- In `Srgb` the fragment shaders encode each straight colour with the exact
-  piecewise sRGB curve, premultiply it by coverage and let the fixed-function
-  blend states work on the encoded values. The present pass decodes the
-  premultiplied encoded values with the exact sRGB EOTF and writes linear; the
-  sRGB target encodes back, so the stored bytes are the encoded blend.
-- In `Linear` the shaders write linear values as before and the present pass is
-  an identity copy; the target's hardware encode does the conversion.
+- **Linear:** draw straight into the sRGB target exactly as before. No root,
+  no present, no extra memory; the hardware encodes on store.
+- **Srgb, layer-free, with a non-sRGB view:** draw into a non-sRGB view of the
+  target (declared with `view_formats`), so the shaders write display-referred
+  bytes and the fixed-function blender works in gamma space. No root, no
+  present, no extra memory. This is the default for a simple editor frame.
+- **Srgb with offscreen layers, or without a view:** render into an
+  `Rgba16Float` root (16-bit layer compositing) and present once. The root is
+  created lazily on the first such frame and released after eight frames that
+  do not need it, so switching back to linear pays nothing.
 
-The root also means the blend is never quantised to 8 bits: only the final
-present writes 8-bit sRGB. The GUI pass is not affected; it still draws straight
-into the sRGB target after the present.
+The encoded view is deliberately not used for frames with layers: compositing
+a layer into an 8-bit target moves some golden pixels by up to three codes,
+while the 16-bit root keeps the previous bytes exactly. The root is also the
+fallback for `render_to_view` callers that cannot hand the texture (only a
+view), or for an adapter that cannot blend `Rgba16Float` (which then falls back
+to linear rather than double-encoding).
+
+In `Srgb` the fragment shaders encode each straight colour with the exact
+piecewise sRGB curve, premultiply it by coverage and let the fixed-function
+blend states work on the encoded values. In `Linear` the shaders write linear
+values and the hardware does the conversion. The root present decodes the
+premultiplied encoded values with the exact sRGB EOTF and lets the sRGB target
+encode back to the same bytes.
 
 ### Exact curves
 
