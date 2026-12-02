@@ -702,6 +702,10 @@ pub struct Style {
     pub content_width: Option<ContentWidth>,
     /// Background colour role.
     pub bg: Option<ColorRole>,
+    /// A content colour painted over the background: data the user picked
+    /// (a document's fill, a swatch), never a design value, which always
+    /// comes from a [`ColorRole`].
+    pub data_fill: Option<crate::theme::Color>,
     /// Border colour role; `None` draws no border.
     pub border: Option<ColorRole>,
     /// Border width token.
@@ -818,6 +822,7 @@ impl Default for Style {
             max_height: None,
             content_width: None,
             bg: None,
+            data_fill: None,
             border: None,
             border_width: BorderWidth::Hairline,
             border_sides: None,

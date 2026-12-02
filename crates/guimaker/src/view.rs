@@ -618,6 +618,21 @@ impl<Msg> Element<Msg> {
         self
     }
 
+    /// Paints a content colour over the node (inside its radius): data the
+    /// user picked, such as a document's fill in a colour swatch. Design
+    /// colours always come from a [`ColorRole`] through [`Self::bg`].
+    ///
+    /// ```
+    /// use guimaker::prelude::*;
+    /// let swatch: Element<()> = Element::row().data_fill(guimaker::theme::Color::srgb(1.0, 0.2, 0.4));
+    /// assert!(swatch.style.data_fill.is_some());
+    /// ```
+    #[must_use]
+    pub fn data_fill(mut self, color: crate::theme::Color) -> Self {
+        self.style.data_fill = Some(color);
+        self
+    }
+
     /// Pairs a filled accent background with its on-accent label role.
     ///
     /// This is the theme's filled-action pairing: the background is
@@ -1424,6 +1439,15 @@ fn hash_style(style: &Style, hash: &mut Fnv) {
         Some(value) => {
             hash.write_u8(1);
             hash.write_u8(content_width_discriminant(value));
+        }
+        None => hash.write_u8(0),
+    }
+    match style.data_fill {
+        Some(color) => {
+            hash.write_u8(1);
+            for channel in color.to_linear() {
+                hash.write_u32(channel.to_bits());
+            }
         }
         None => hash.write_u8(0),
     }

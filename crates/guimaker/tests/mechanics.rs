@@ -490,3 +490,45 @@ fn a_long_toast_wraps_its_title_and_keeps_its_dismiss_button() {
         "the title wraps onto a second line: {copy:?}"
     );
 }
+
+#[test]
+fn a_data_fill_paints_the_content_colour_over_the_background() {
+    let red = guimaker::theme::Color::srgb(1.0, 0.0, 0.0);
+    let swatch = |color| -> Element<()> {
+        Element::row().child(
+            Element::row()
+                .key("swatch")
+                .width(SizeSpec::Token(Spacing::S4))
+                .height(SizeSpec::Token(Spacing::S4))
+                .bg(ColorRole::Surface)
+                .data_fill(color),
+        )
+    };
+    let mut ui: Ui<()> = Ui::new(Theme::dark());
+    ui.set_viewport(Size::new(200.0, 200.0), 1.0);
+    let mut text = MetricsTextSystem::new();
+    let mut frame = Frame::new();
+    ui.paint(&swatch(red), &mut frame, &mut text);
+    let id = ui.tree().find_key("swatch").expect("swatch");
+    let colors: Vec<_> = frame
+        .display_list
+        .commands_for(id)
+        .iter()
+        .filter_map(|command| match command {
+            guimaker::display_list::DrawCommand::Rect { color, .. } => Some(*color),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        colors.len(),
+        2,
+        "the role background, then the content colour"
+    );
+    assert_eq!(colors[1], red);
+    let blue = guimaker::theme::Color::srgb(0.0, 0.0, 1.0);
+    assert_ne!(
+        guimaker::view::hash_element(&swatch(red)),
+        guimaker::view::hash_element(&swatch(blue)),
+        "a new colour is a new view"
+    );
+}

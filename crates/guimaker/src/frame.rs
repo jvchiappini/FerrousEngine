@@ -930,6 +930,7 @@ impl<Msg: Clone> Ui<Msg> {
             icon_path,
             path_points,
             style_bg,
+            data_fill,
             style_border,
             style_blur,
             visual,
@@ -944,6 +945,7 @@ impl<Msg: Clone> Ui<Msg> {
                 node.icon_path.clone(),
                 node.path_points.clone(),
                 node.style.bg,
+                node.style.data_fill,
                 node.style.border,
                 node.style.backdrop_blur,
                 node.style.visual,
@@ -1114,6 +1116,14 @@ impl<Msg: Clone> Ui<Msg> {
             });
         }
         if let Some(color) = bg {
+            commands.push(DrawCommand::Rect {
+                node: id,
+                rect,
+                color,
+                radii: shape_radii,
+            });
+        }
+        if let Some(color) = data_fill {
             commands.push(DrawCommand::Rect {
                 node: id,
                 rect,
