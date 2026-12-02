@@ -25,6 +25,8 @@ pub struct HitIndex {
     pub nodes: Vec<(NodeId, Rect)>,
     index: ferrous_core::spatial::SpatialIndex,
     entries: Vec<(u32, ferrous_core::spatial::Aabb)>,
+    /// Per node, how many anchored overlays contain it (reused buffer).
+    overlay_depth: Vec<u8>,
     rebuilds: u64,
     cache_epoch: u64,
 }
@@ -59,6 +61,17 @@ impl HitIndex {
         // Pre-order visits parents before children; hit testing wants the
         // last painted (topmost) first.
         self.nodes.reverse();
+        // An anchored overlay (a menu, a popover) is painted in a layer above
+        // the whole tree, not at its place in the pre-order, so it must also
+        // win the hit test over every node that comes after it in the tree.
+        // Nested overlays (a submenu) sit above their parent overlay. The
+        // sort is stable, so the paint order holds within one depth, and it
+        // only runs while an overlay is open.
+        if self.order_overlays(tree) {
+            let depth = &self.overlay_depth;
+            self.nodes
+                .sort_by_key(|(id, _)| std::cmp::Reverse(depth[id.index()]));
+        }
         self.entries.clear();
         self.entries.reserve(self.nodes.len());
         // The core index stores paint order (later = on top), so feed it back
@@ -73,6 +86,27 @@ impl HitIndex {
             ));
         }
         self.index.rebuild(&self.entries);
+    }
+
+    /// Fills `overlay_depth` with each node's number of anchored ancestors
+    /// (itself included) and says whether any node is anchored. The tree is
+    /// in pre-order, so a parent's depth is known before its children's.
+    fn order_overlays<Msg>(&mut self, tree: &Tree<Msg>) -> bool {
+        self.overlay_depth.clear();
+        self.overlay_depth.resize(tree.nodes.len(), 0);
+        let mut any = false;
+        for node in &tree.nodes {
+            let inherited = node
+                .parent
+                .and_then(|parent| self.overlay_depth.get(parent.index()).copied())
+                .unwrap_or(0);
+            let own = u8::from(node.style.anchor.is_some());
+            any |= own > 0;
+            if let Some(depth) = self.overlay_depth.get_mut(node.id.index()) {
+                *depth = inherited.saturating_add(own);
+            }
+        }
+        any
     }
 
     /// Sets the layout generation; a cached hit is only reused within it.
@@ -183,6 +217,39 @@ mod tests {
         index.rebuild(&tree, &rects);
         let top = tree.find_key("top").expect("top");
         assert_eq!(index.pick(Vec2::new(10.0, 10.0), 0), Some(top));
+    }
+
+    #[test]
+    fn an_anchored_overlay_wins_over_later_nodes_and_a_submenu_over_its_menu() {
+        use crate::overlay::Side;
+        // The menu comes before "after" in the tree but is painted above it.
+        let submenu = Element::column().child(Element::canvas().key("row")).child(
+            Element::canvas()
+                .key("submenu")
+                .overlay_on(0, Side::Right, 4.0),
+        );
+        let view: Element<Msg> = Element::column()
+            .key("root")
+            .child(
+                Element::overlay()
+                    .child(Element::canvas().key("anchor"))
+                    .child(submenu.key("menu").overlay_on(0, Side::Bottom, 4.0)),
+            )
+            .child(Element::canvas().key("after"));
+        let tree = Tree::build(&view);
+        let rects = rects(&tree);
+        let mut index = HitIndex::new();
+        index.rebuild(&tree, &rects);
+        let submenu = tree.find_key("submenu").expect("submenu");
+        assert_eq!(index.pick(Vec2::new(10.0, 10.0), 0), Some(submenu));
+        let order: Vec<_> = index.nodes.iter().map(|(id, _)| *id).collect();
+        let at = |key: &str| {
+            let id = tree.find_key(key).expect(key);
+            order.iter().position(|&n| n == id).expect("indexed")
+        };
+        assert!(at("submenu") < at("row"), "a submenu is above its menu");
+        assert!(at("row") < at("after"), "a menu is above later nodes");
+        assert!(at("after") < at("anchor"), "the rest keeps the paint order");
     }
 
     #[test]
