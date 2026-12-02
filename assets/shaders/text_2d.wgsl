@@ -1,13 +1,13 @@
-// ─── Pure2D MSDF text shader ────────────────────────────────────────────────
+// â”€â”€â”€ Pure2D MSDF text shader â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 //
 // One `TextInstance` per glyph quad.  The instance's model matrix maps the
-// canonical local quad `[0, 1]²` (Y up) to the glyph rectangle in world units,
+// canonical local quad `[0, 1]Â²` (Y up) to the glyph rectangle in world units,
 // so rotation / non-uniform scale / parent transforms compose exactly like
 // shapes and sprites.
 //
 // The MSDF decode helpers live in `msdf_common.wgsl`, prepended to this module
-// by the pipeline.  The fragment writes premultiplied linear colour
-// (`vec4(rgb * a, a)`), matching the shape and sprite pipelines.
+// by the pipeline.  The fragment writes premultiplied colour in the frame
+// blend space (`vec4(rgb * a, a)`), matching the shape and sprite pipelines.
 
 // Camera layout and gradient helpers come from `pure2d_common.wgsl`.
 

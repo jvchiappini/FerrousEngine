@@ -130,6 +130,61 @@ impl BlendMode2d {
     }
 }
 
+/// The space in which Pure2D blends and interpolates colour.
+///
+/// This is the per-frame compositing space, independent of the per-draw
+/// [`BlendMode2d`].  It affects every pipeline that writes colour (shape,
+/// sprite, text, textured mesh), the offscreen layers, the effect chain, the
+/// masks and every [`CompositeMode2d`](crate::render::CompositeMode2d).
+///
+/// | space | what a 50 % edge of black on white stores | where it blends |
+/// |---|---|---|
+/// | `Linear` | sRGB 188 | linear light |
+/// | `Srgb` | sRGB 128 | display-referred sRGB |
+///
+/// The renderer implements this by rendering the whole 2D frame into an
+/// `Rgba16Float` root and presenting it once to the sRGB target.  In `Srgb`
+/// the fragment shaders encode with the exact piecewise sRGB curve; in
+/// `Linear` they write linear values and the hardware encodes on store.
+///
+/// `Linear` is the default, so every existing engine consumer keeps its
+/// pixels.  Motioner selects `Srgb` from the composition setting (D-0065).
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+pub enum BlendSpace2d {
+    /// Linear-light blending (the engine's historical behaviour).
+    #[default]
+    Linear,
+    /// Display-referred sRGB blending (the designer-facing default).
+    Srgb,
+}
+
+impl BlendSpace2d {
+    /// Stable identifier used by the camera uniform and the present pass.
+    #[must_use]
+    pub const fn code(self) -> u32 {
+        match self {
+            Self::Linear => 0,
+            Self::Srgb => 1,
+        }
+    }
+
+    /// Stable, human-readable name used in logs and docs.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Linear => "linear",
+            Self::Srgb => "srgb",
+        }
+    }
+
+    /// `true` when the space needs the sRGB encode in the fragment shaders.
+    #[must_use]
+    pub const fn is_srgb(self) -> bool {
+        matches!(self, Self::Srgb)
+    }
+}
+
 /// Everything a Pure2D pipeline needs besides its shader and vertex layout.
 pub(crate) struct Pipeline2dDesc<'a> {
     pub(crate) label: &'a str,

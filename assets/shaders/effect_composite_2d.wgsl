@@ -25,6 +25,9 @@ struct EffectParams {
     offset: vec2<f32>,
     mode: f32,
     strength: f32,
+    // x = blend-space code (0 linear, 1 sRGB).
+    space: f32,
+    _pad: vec3<f32>,
 };
 
 @group(0) @binding(0) var content_tex: texture_2d<f32>;
@@ -52,6 +55,15 @@ fn vs_main(@builtin(vertex_index) vertex_index: u32) -> VertexOutput {
     return out;
 }
 
+// Exact piecewise sRGB encode of one linear channel.
+fn p2d_linear_to_srgb(channel: f32) -> f32 {
+    let c = clamp(channel, 0.0, 1.0);
+    if (c <= 0.0031308) {
+        return c * 12.92;
+    }
+    return 1.055 * pow(c, 1.0 / 2.4) - 0.055;
+}
+
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let content = textureSample(content_tex, content_sampler, in.uv);
@@ -59,7 +71,17 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let uv = (in.uv * size - params.offset) / max(size, vec2<f32>(1.0));
     let blurred = textureSample(blur_tex, blur_sampler, uv);
 
-    let tint = params.color;
+    // Tints are authored linear; encode them when the frame blends in sRGB so
+    // the shadow/glow lands in the same space as the layer it sits behind.
+    var tint_rgb = params.color.rgb;
+    if (params.space > 0.5) {
+        tint_rgb = vec3<f32>(
+            p2d_linear_to_srgb(tint_rgb.r),
+            p2d_linear_to_srgb(tint_rgb.g),
+            p2d_linear_to_srgb(tint_rgb.b),
+        );
+    }
+    let tint = vec4<f32>(tint_rgb, params.color.a);
     let coverage = blurred.a * tint.a * params.strength;
     if (params.mode < 0.5) {
         // Drop shadow behind the content.

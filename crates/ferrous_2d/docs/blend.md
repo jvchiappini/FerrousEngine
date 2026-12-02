@@ -1,12 +1,18 @@
 # Blending and offscreen layers
 
-Pure2D renders in **linear light with premultiplied alpha**.  Two independent
-mechanisms decide how a draw meets the pixels already in the target:
+Pure2D renders in **linear light with premultiplied alpha** by default.  Two
+independent mechanisms decide how a draw meets the pixels already in the target:
 
 - a **per-draw blend mode** (`BlendMode2d`), applied by fixed-function GPU blend
   state;
 - an **offscreen layer** (`Layer2d`) that renders a group of draws into a
   texture and then composites the finished texture with `CompositeMode2d`.
+
+Both operate in the frame's **blend space** (`BlendSpace2d`, see
+[blend-space.md](blend-space.md)).  `Linear` is the engine default;
+`Srgb` blends display-referred values and is what Motioner selects by default.
+The space affects shapes, sprites, text, meshes, gradients, layers, effects,
+masks and every composite mode.
 
 ## Per-draw modes (`BlendMode2d`)
 

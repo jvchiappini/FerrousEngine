@@ -299,6 +299,11 @@ pub struct EffectUniform2d {
     pub mode: f32,
     /// Shadow opacity or glow intensity.
     pub strength: f32,
+    /// Blend-space code (`0` linear, `1` sRGB); the shader encodes the tint
+    /// with the exact piecewise sRGB curve when it is `1`.
+    pub space: f32,
+    /// Padding to a 16-byte std140 stride.
+    pub _pad: [f32; 3],
 }
 
 impl EffectUniform2d {

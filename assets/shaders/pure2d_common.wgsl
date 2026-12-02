@@ -20,8 +20,9 @@ struct CameraUniform {
     padding: vec2<f32>,
     // Physical-pixel origin of this viewport inside the framebuffer.
     viewport_origin: vec2<f32>,
-    // Keeps `dash` (a vec4 array) 16-byte aligned.
-    _pad: vec2<f32>,
+    // x = blend-space code (0 linear, 1 sRGB); y reserved. Also keeps
+    // `dash` (a vec4 array) 16-byte aligned.
+    settings: vec2<f32>,
     // 16 dash patterns x 8 lengths (two vec4 each); pattern 0 is unused.
     dash: array<vec4<f32>, 32>,
     // Gradient table: headers, geometry and stops (512 vec4).
@@ -60,7 +61,31 @@ fn grad_bayer(p: vec2<f32>) -> f32 {
     return f32(v) / 64.0 - 0.5;
 }
 
-// Straight-alpha linear colour of a gradient at world position `p`.
+// Exact piecewise sRGB encode of one linear channel, clamped to 0..1.
+fn p2d_linear_to_srgb(channel: f32) -> f32 {
+    let c = clamp(channel, 0.0, 1.0);
+    if (c <= 0.0031308) {
+        return c * 12.92;
+    }
+    return 1.055 * pow(c, 1.0 / 2.4) - 0.055;
+}
+
+fn p2d_encode_rgb(rgb: vec3<f32>) -> vec3<f32> {
+    return vec3<f32>(
+        p2d_linear_to_srgb(rgb.r),
+        p2d_linear_to_srgb(rgb.g),
+        p2d_linear_to_srgb(rgb.b),
+    );
+}
+
+// True when the frame blends in display-referred sRGB (Uniform2d::settings.x).
+fn p2d_is_srgb() -> bool {
+    return camera.settings.x > 0.5;
+}
+
+// Straight-alpha colour of a gradient at world position `p`, expressed in the
+// frame's blend space. Stops are stored linear; in sRGB they are encoded before
+// the mix so ramps interpolate in the same space as the blend.
 fn gradient_color(p: vec2<f32>, base: u32) -> vec4<f32> {
     let header = camera.gradients[base];
     let kind = u32(header.x + 0.5);
@@ -89,12 +114,17 @@ fn gradient_color(p: vec2<f32>, base: u32) -> vec4<f32> {
         if (t <= o1) { break; }
         i = i + 1u;
     }
-    let c0 = camera.gradients[first + i * 2u];
+    var c0 = camera.gradients[first + i * 2u];
     let o0 = camera.gradients[first + i * 2u + 1u].x;
-    let c1 = camera.gradients[first + min(i + 1u, count - 1u) * 2u];
+    var c1 = camera.gradients[first + min(i + 1u, count - 1u) * 2u];
     let o1 = camera.gradients[first + min(i + 1u, count - 1u) * 2u + 1u].x;
     let span = o1 - o0;
     let f = select(0.0, clamp((t - o0) / span, 0.0, 1.0), span > 1e-6);
+    let srgb = p2d_is_srgb();
+    if (srgb) {
+        c0 = vec4<f32>(p2d_encode_rgb(c0.rgb), c0.a);
+        c1 = vec4<f32>(p2d_encode_rgb(c1.rgb), c1.a);
+    }
     var color = mix(c0, c1, f);
 
     // Dither in encoded space: a quarter of a code is invisible on its own but
@@ -103,15 +133,25 @@ fn gradient_color(p: vec2<f32>, base: u32) -> vec4<f32> {
     let stop_distance = min(abs(t - o0), abs(t - o1));
     let fade = smoothstep(0.0, 0.004, stop_distance);
     let noise = grad_bayer(p) * fade / 255.0;
-    color.r = grad_srgb_to_linear(grad_linear_to_srgb(color.r) + noise);
-    color.g = grad_srgb_to_linear(grad_linear_to_srgb(color.g) + noise);
-    color.b = grad_srgb_to_linear(grad_linear_to_srgb(color.b) + noise);
+    if (srgb) {
+        color.r = color.r + noise;
+        color.g = color.g + noise;
+        color.b = color.b + noise;
+    } else {
+        color.r = grad_srgb_to_linear(grad_linear_to_srgb(color.r) + noise);
+        color.g = grad_srgb_to_linear(grad_linear_to_srgb(color.g) + noise);
+        color.b = grad_srgb_to_linear(grad_linear_to_srgb(color.b) + noise);
+    }
     return color;
 }
 
-// The colour at `p`: the referenced gradient, or the solid colour.
+// The colour at `p` in the frame's blend space: the referenced gradient, or
+// the solid colour (encoded when the frame blends in sRGB).
 fn shade_color(solid: vec4<f32>, p: vec2<f32>, gradient: u32) -> vec4<f32> {
     if (gradient == 0u) {
+        if (p2d_is_srgb()) {
+            return vec4<f32>(p2d_encode_rgb(solid.rgb), solid.a);
+        }
         return solid;
     }
     return gradient_color(p, gradient - 1u);

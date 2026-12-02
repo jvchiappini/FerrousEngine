@@ -19,6 +19,8 @@ pub mod gradient;
 pub mod mesh;
 /// wgpu render pipelines and bind-group layouts for sprites and shapes.
 pub mod pipeline;
+/// The Pure2D `Rgba16Float` root and its full-target present pass.
+pub mod present;
 /// Text layout types and per-glyph draw requests.
 pub mod text;
 /// CPU mip-chain generation and sprite texture options.
@@ -32,6 +34,7 @@ pub use effects::*;
 pub use gradient::*;
 pub use mesh::*;
 pub use pipeline::*;
+pub use present::*;
 pub use text::*;
 pub use texture::*;
 pub use types::*;

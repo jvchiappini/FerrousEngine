@@ -13,12 +13,30 @@ struct CameraUniform {
     padding: vec2<f32>,
     // Physical-pixel viewport origin (0,0 for the single main camera).
     viewport_origin: vec2<f32>,
-    _pad: vec2<f32>,
+    // x = blend-space code (0 linear, 1 sRGB); y reserved.
+    settings: vec2<f32>,
 };
 
 @group(0) @binding(0) var<uniform> camera: CameraUniform;
 @group(1) @binding(0) var mesh_texture: texture_2d<f32>;
 @group(1) @binding(1) var mesh_sampler: sampler;
+
+// Exact piecewise sRGB encode of one linear channel, clamped to 0..1.
+fn p2d_linear_to_srgb(channel: f32) -> f32 {
+    let c = clamp(channel, 0.0, 1.0);
+    if (c <= 0.0031308) {
+        return c * 12.92;
+    }
+    return 1.055 * pow(c, 1.0 / 2.4) - 0.055;
+}
+
+fn p2d_encode_rgb(rgb: vec3<f32>) -> vec3<f32> {
+    return vec3<f32>(
+        p2d_linear_to_srgb(rgb.r),
+        p2d_linear_to_srgb(rgb.g),
+        p2d_linear_to_srgb(rgb.b),
+    );
+}
 
 struct VertexInput {
     @location(0) position: vec3<f32>,
@@ -49,12 +67,15 @@ fn vs_main(in: VertexInput) -> VertexOutput {
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let tex_color = textureSample(mesh_texture, mesh_sampler, in.uv);
     let alpha = tex_color.a * in.alpha;
-    var rgb = tex_color.rgb;
+    var straight_lin = tex_color.rgb;
     if (in.premultiplied > 0.5) {
-        rgb = rgb * in.alpha;
-    } else {
-        rgb = rgb * alpha;
+        straight_lin = tex_color.rgb / max(tex_color.a, 1e-6);
     }
+    var straight = straight_lin;
+    if (camera.settings.x > 0.5) {
+        straight = p2d_encode_rgb(straight_lin);
+    }
+    let rgb = straight * alpha;
     // Same threshold as the sprite shader: keeps the two paths pixel-equal
     // and still skips nearly invisible fragments.
     if alpha < 0.004 {

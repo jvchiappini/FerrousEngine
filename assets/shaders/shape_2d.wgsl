@@ -3,7 +3,7 @@
 // Instance layout = `ferrous_2d::render::ShapeGpu` (68 bytes):
 //   c0, c1, c3 : 2D affine model (x basis, y basis, translation)
 //   dims       : (border_thickness, corner_radius)
-//   color      : linear RGBA (f16x4)
+//   color      : blend-space RGBA (f16x4; linear, or sRGB-encoded when the frame blends in sRGB)
 //   flags      : bits 0..15 min line width (logical px, 8.8 fixed),
 //                16 triangle, 18..20 triangle edge-AA mask,
 //                21/22 hard start/end cap, 23 stroked line,
@@ -43,8 +43,9 @@ fn coverage(d: f32, px: f32) -> f32 {
     return clamp(0.5 - d / max(px, 1e-9), 0.0, 1.0);
 }
 
-// Premultiplied fragment output. `ShapeInstance::color` stays straight linear
-// RGBA in the public API; every Pure2D pipeline blends premultiplied.
+// Premultiplied fragment output in the frame blend space. `shade_color`
+// already returned blend-space straight colour (encoded in sRGB), so only the
+// coverage multiply happens here. Every Pure2D pipeline blends premultiplied.
 fn premultiply(color: vec4<f32>, alpha: f32) -> vec4<f32> {
     let a = color.a * alpha;
     return vec4<f32>(color.rgb * a, a);
@@ -524,7 +525,7 @@ fn triangle_masked_alpha(
 
 // Dash coverage along the polyline distance `s` (metres). Pattern `id` is a
 // table of alternating dash/gap lengths. Very dense patterns (< 3 px period)
-// are drawn continuous to avoid moiré.
+// are drawn continuous to avoid moirÃ©.
 fn dash_alpha(s: f32, id: u32, px: f32, scale: f32) -> f32 {
     if (id == 0u) {
         return 1.0;

@@ -53,6 +53,7 @@ nav:
     - Images: ferrous_2d/images.md
     - Gradients: ferrous_2d/gradients.md
     - Blending and Layers: ferrous_2d/blend.md
+    - Blend Space: ferrous_2d/blend-space.md
     - Layer Effects: ferrous_2d/effects.md
     - Layer Masks: ferrous_2d/masks.md
     - Temporal Accumulation: ferrous_2d/accumulation.md

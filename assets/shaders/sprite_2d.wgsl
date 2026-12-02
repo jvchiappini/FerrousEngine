@@ -7,12 +7,30 @@ struct CameraUniform {
     padding: vec2<f32>,
     // Physical-pixel viewport origin (0,0 for the single main camera).
     viewport_origin: vec2<f32>,
-    _pad: vec2<f32>,      //  8 bytes — alineación 16-byte (igual que Rust Uniform2d)
+    // x = blend-space code (0 linear, 1 sRGB); y reserved.
+    settings: vec2<f32>,
 };
 
 @group(0) @binding(0) var<uniform> camera: CameraUniform;
 @group(1) @binding(0) var sprite_texture: texture_2d<f32>;
 @group(1) @binding(1) var sprite_sampler: sampler;
+
+// Exact piecewise sRGB encode of one linear channel, clamped to 0..1.
+fn p2d_linear_to_srgb(channel: f32) -> f32 {
+    let c = clamp(channel, 0.0, 1.0);
+    if (c <= 0.0031308) {
+        return c * 12.92;
+    }
+    return 1.055 * pow(c, 1.0 / 2.4) - 0.055;
+}
+
+fn p2d_encode_rgb(rgb: vec3<f32>) -> vec3<f32> {
+    return vec3<f32>(
+        p2d_linear_to_srgb(rgb.r),
+        p2d_linear_to_srgb(rgb.g),
+        p2d_linear_to_srgb(rgb.b),
+    );
+}
 
 struct InstanceInput {
     @location(0) transform_c0: vec4<f32>,
@@ -81,15 +99,20 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let tex_color = textureSample(sprite_texture, sprite_sampler, in.uv);
     let tint = in.color;
     let alpha = tex_color.a * tint.a;
-    // Output premultiplied colour. Straight-alpha texels (the default) are
-    // premultiplied here; premultiplied texels only need the tint alpha.
-    var rgb = tex_color.rgb * tint.rgb;
+    // Output premultiplied colour in the frame's blend space. Straight-alpha
+    // texels (the default) are tinted in linear, encoded to sRGB when the frame
+    // blends there, then premultiplied by the final coverage. Premultiplied
+    // texels keep the historical "tint alpha only" behaviour.
+    var straight_lin = tex_color.rgb * tint.rgb;
     if (in.premultiplied > 0.5) {
-        rgb = rgb * tint.a;
-    } else {
-        rgb = rgb * alpha;
+        straight_lin = tex_color.rgb / max(tex_color.a, 1e-6);
     }
-    
+    var straight = straight_lin;
+    if (camera.settings.x > 0.5) {
+        straight = p2d_encode_rgb(straight_lin);
+    }
+    var rgb = straight * alpha;
+
     // Discard transparent pixels to preserve Z-buffer ordering properly!
     // Threshold ~1/255: avoids hard "jagged" edges on soft-fade sprites,
     // while still skipping nearly-invisible fragments for fill-rate.

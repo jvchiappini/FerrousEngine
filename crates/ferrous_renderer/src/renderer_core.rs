@@ -68,12 +68,12 @@ pub use pipeline::InstancingPipeline;
 
 use ferrous_2d::handle::SlotRegistry;
 use ferrous_2d::render::{
-    BlendMode2d, BlurEffectPipeline, BlurKernel2d, BlurUniform2d, CompositeInstance,
+    BlendMode2d, BlendSpace2d, BlurEffectPipeline, BlurKernel2d, BlurUniform2d, CompositeInstance,
     CompositePipeline, DrawCommand2d, Effect2d, EffectCompositePipeline, EffectUniform2d, FontId2d,
     GlyphDraw2d, Layer2d, LayerError, Mask2d, MaskPipeline, MaskUniform2d, MeshBatcher2d,
-    MeshDraw2d, MeshVertex2d, Renderer2d, ShapeBatcher, ShapePipeline, SpriteBatchEntry,
-    SpritePipeline, Text2dPipeline, TextInstance, TextStyle2d, TexturedMeshPipeline,
-    MAX_EFFECTS_PER_LAYER, MAX_LAYER_DEPTH_2D,
+    MeshDraw2d, MeshVertex2d, PresentPipeline, PresentTarget, Renderer2d, ShapeBatcher,
+    ShapePipeline, SpriteBatchEntry, SpritePipeline, Text2dPipeline, TextInstance, TextStyle2d,
+    TexturedMeshPipeline, MAX_EFFECTS_PER_LAYER, MAX_LAYER_DEPTH_2D,
 };
 use ferrous_font::{FontError, GlyphLayout, LineMetrics, TextAlign, TextMetrics};
 
@@ -326,6 +326,10 @@ struct LayerResources {
     /// Format the layer textures actually use (`Rgba16Float`, or the target
     /// format when the adapter cannot blend `Rgba16Float`).
     format: wgpu::TextureFormat,
+    /// Format the root stream and the root composites write to.  In Pure2D
+    /// this is the `Rgba16Float` root when available; elsewhere it is the
+    /// renderer's output format.
+    target_format: wgpu::TextureFormat,
     /// Pipeline set for the layer format.
     sprite: SpritePipeline,
     shape: ShapePipeline,
@@ -964,6 +968,7 @@ pub struct Renderer2dSlot {
     pending_scratch_reuse: bool,
     pending_pixel_ratio_bits: std::sync::atomic::AtomicU32,
     pending_legacy: std::sync::atomic::AtomicU32,
+    pending_blend_space: std::sync::atomic::AtomicU32,
     pending_dash: std::sync::Mutex<[[f32; 8]; 16]>,
     pending_gradient: Vec<[f32; 4]>,
     pending_grid: Option<ferrous_2d::render::types::Grid2dParams>,
@@ -990,6 +995,7 @@ impl Renderer2dSlot {
             pending_scratch_reuse: true,
             pending_pixel_ratio_bits: std::sync::atomic::AtomicU32::new(1.0f32.to_bits()),
             pending_legacy: std::sync::atomic::AtomicU32::new(0),
+            pending_blend_space: std::sync::atomic::AtomicU32::new(0),
             pending_dash: std::sync::Mutex::new([[0.0; 8]; 16]),
             pending_gradient: Vec::new(),
             pending_grid: None,
@@ -1032,6 +1038,15 @@ impl Renderer2dSlot {
                     }
                 }
             }
+            renderer.set_blend_space(
+                match self
+                    .pending_blend_space
+                    .load(std::sync::atomic::Ordering::Relaxed)
+                {
+                    1 => BlendSpace2d::Srgb,
+                    _ => BlendSpace2d::Linear,
+                },
+            );
             if !self.pending_gradient.is_empty() {
                 renderer.set_gradient_table(&self.pending_gradient);
             }
@@ -1045,6 +1060,18 @@ impl Renderer2dSlot {
             ));
             Box::new(renderer)
         })
+    }
+
+    /// Sets the blend space of the built renderer, or records it for the build.
+    ///
+    /// Called from `Renderer::set_blend_space_2d`; the pipelines never change,
+    /// only the camera uniform does.
+    pub fn set_blend_space(&mut self, space: BlendSpace2d) {
+        self.pending_blend_space
+            .store(space.code(), std::sync::atomic::Ordering::Relaxed);
+        if let Some(renderer) = self.cell.get_mut() {
+            renderer.set_blend_space(space);
+        }
     }
 
     /// Builds the 2-D renderer on first use and returns it.
@@ -1447,6 +1474,19 @@ pub struct Renderer {
     format: wgpu::TextureFormat,
     sample_count: u32,
 
+    // -- Pure2D blend space (prompt 20 P0) ------------------------------------
+    /// Space the Pure2D frame blends and interpolates in.
+    blend_space_2d: BlendSpace2d,
+    /// `true` when the adapter can blend `Rgba16Float`, so the Pure2D path
+    /// renders into a root and presents it once (needed for sRGB blending).
+    pure2d_rooted: bool,
+    /// Format the Pure2D draw pipelines target (`Rgba16Float` when rooted).
+    pure2d_format: wgpu::TextureFormat,
+    /// The `Rgba16Float` root the Pure2D pass draws into when rooted.
+    two_d_root: Option<PresentTarget>,
+    /// The one-pass present that writes the root to the real target.
+    two_d_present: Option<PresentPipeline>,
+
     // -- Deferred 3-D state (prompt 17 S4) -------------------------------------
     /// HDRI path kept so the deferred world pass can build its IBL resources.
     #[cfg(any(feature = "render-3d", not(feature = "flat2d")))]
@@ -1824,11 +1864,28 @@ impl Renderer {
             context.pipeline_cache.clone(),
             "HDR overlay",
         );
-        // Pure2D renders straight to the swapchain: surface format (not HDR)
-        // and sample_count = 1 (MSAA is incompatible with direct presentation).
+        // Pure2D renders into an `Rgba16Float` root and presents it once, so
+        // the chosen blend space applies to the whole frame (prompt 20 P0).
+        // A device that cannot blend the root format keeps the direct path and
+        // is forced to linear space.
+        let root_features = context
+            .adapter
+            .get_texture_format_features(wgpu::TextureFormat::Rgba16Float);
+        let root_usage = wgpu::TextureUsages::RENDER_ATTACHMENT
+            | wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::COPY_SRC;
+        let pure2d_rooted = root_features.allowed_usages.contains(root_usage)
+            && root_features
+                .flags
+                .contains(wgpu::TextureFormatFeatureFlags::BLENDABLE);
+        let pure2d_format = if pure2d_rooted {
+            wgpu::TextureFormat::Rgba16Float
+        } else {
+            format
+        };
         let renderer_2d_pure = Renderer2dSlot::new(
             context.device.clone(),
-            format,
+            pure2d_format,
             None,
             1,
             context.pipeline_cache.clone(),
@@ -1866,6 +1923,11 @@ impl Renderer {
             material_registry: None,
             format,
             sample_count,
+            blend_space_2d: BlendSpace2d::Linear,
+            pure2d_rooted,
+            pure2d_format,
+            two_d_root: None,
+            two_d_present: None,
             #[cfg(any(feature = "render-3d", not(feature = "flat2d")))]
             hdri_path: hdri_path.map(std::path::Path::to_path_buf),
             clear_color: wgpu::Color {
@@ -3930,6 +3992,30 @@ impl Renderer {
         // Sin Prepass, SSAO, WorldPass, Gizmos, Particles, PostFX ni tone-mapping.
         // NOTA: camera_system.sync_gpu() ya se llamo arriba, no repetir.
         if self.mode == RendererMode::Pure2D {
+            // Blend space + root: the whole frame draws into the root and is
+            // presented once, so sRGB blending is exact and the GUI keeps its
+            // own sRGB path (prompt 20 P0).
+            self.renderer_2d_pure.set_blend_space(self.blend_space_2d);
+            self.ensure_pure2d_root();
+            let rooted = self.pure2d_rooted && self.two_d_root.is_some();
+            let clear = self.pure2d_clear_color();
+            let (scene_view, scene_texture) = if rooted {
+                // The root lives in `self.two_d_root` and is not mutated while
+                // this frame is encoded; the raw-pointer dance keeps the
+                // immutable borrow disjoint from `&mut self` used below.
+                let root = self
+                    .two_d_root
+                    .as_ref()
+                    .expect("the root exists when `rooted` is true");
+                unsafe {
+                    (
+                        &*(root.view() as *const wgpu::TextureView),
+                        Some(&*(root.texture() as *const wgpu::Texture)),
+                    )
+                }
+            } else {
+                (target_view, target_texture)
+            };
             // First Pure2D frame: build the swapchain 2-D pipeline set now.
             self.renderer_2d_pure.ensure();
             // Subir la camara al renderer 2D puro
@@ -3977,7 +4063,7 @@ impl Renderer {
             // pooled records between frames, so testing it would send a frame with
             // no layers down the layered path and drop its batched draws.
             if self.frame_uses_layers {
-                self.render_layered_2d(encoder, target_texture, target_view);
+                self.render_layered_2d(encoder, scene_texture, scene_view);
             } else {
                 let n_shapes = self.shape_batcher.instances.len();
                 let n_sprites = self.sprite_batcher_2d.total_instances();
@@ -4349,11 +4435,11 @@ impl Renderer {
                     let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                         label: Some("Pure2D Main Pass"),
                         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                            view: target_view,
+                            view: scene_view,
                             resolve_target: None,
                             ops: wgpu::Operations {
                                 // Clear con el color de fondo configurado
-                                load: wgpu::LoadOp::Clear(self.clear_color),
+                                load: wgpu::LoadOp::Clear(clear),
                                 store: wgpu::StoreOp::Store,
                             },
                         })],
@@ -4570,6 +4656,24 @@ impl Renderer {
                     self.coalesced_2d_scratch = coalesced;
                 }
             } // end non-layered Pure2D path
+
+            // Present the root once into the real sRGB target, before the GUI
+            // pass draws on top. In linear mode this is an identity copy (the
+            // target's hardware encode does the conversion); in sRGB mode it
+            // decodes the already display-referred root.
+            if rooted {
+                let present = self
+                    .two_d_present
+                    .as_ref()
+                    .expect("the present pipeline exists with the root");
+                let root = self
+                    .two_d_root
+                    .as_ref()
+                    .expect("the root exists when `rooted` is true");
+                let timing = self.gpu_timings.pass("Pure2D Present Pass");
+                present.encode(encoder, root, target_view, self.blend_space_2d);
+                drop(timing);
+            }
 
             // Limpiar el sprite batcher para el siguiente frame
             self.sprite_batcher_2d.clear();
@@ -5250,6 +5354,41 @@ impl Renderer {
             self.ui_pass.set_clear_color(Some(color));
         }
         self.mark_dirty();
+    }
+
+    /// Sets the space the Pure2D path blends and interpolates colour in.
+    ///
+    /// `Linear` keeps the historical behaviour. `Srgb` blends in display-
+    /// referred sRGB, matching After Effects' default, Figma and browsers
+    /// (D-0065).  The renderer needs an `Rgba16Float` root for `Srgb`; an
+    /// adapter that cannot blend it falls back to `Linear` and logs once.
+    ///
+    /// The choice is per frame and free to change: it is a camera-uniform
+    /// value, not a pipeline variant.
+    pub fn set_blend_space_2d(&mut self, space: BlendSpace2d) {
+        let space = if self.pure2d_rooted {
+            space
+        } else {
+            BlendSpace2d::Linear
+        };
+        if space != self.blend_space_2d {
+            self.blend_space_2d = space;
+            self.renderer_2d_pure.set_blend_space(space);
+            self.mark_dirty();
+        }
+    }
+
+    /// The space the Pure2D path blends in (see [`Self::set_blend_space_2d`]).
+    #[must_use]
+    pub fn blend_space_2d(&self) -> BlendSpace2d {
+        self.blend_space_2d
+    }
+
+    /// The format the Pure2D draw pipelines target: `Rgba16Float` when the
+    /// root is available, the output format otherwise.
+    #[must_use]
+    pub fn pure2d_target_format(&self) -> wgpu::TextureFormat {
+        self.pure2d_format
     }
 
     /// Configure global atmosphere settings (fog and exposure).
@@ -6921,8 +7060,17 @@ impl Renderer {
         // (adaptive leading-blur factor or the explicit P5 override) when its
         // texture is created.  The identity scale keeps today's pixels.
         let (layer_width, layer_height) = (self.width, self.height);
+        let target_format = if self.mode == RendererMode::Pure2D && self.pure2d_rooted {
+            self.pure2d_format
+        } else {
+            self.format
+        };
         let size_changed = match &self.layer_res {
-            Some(res) => res.width != layer_width || res.height != layer_height,
+            Some(res) => {
+                res.width != layer_width
+                    || res.height != layer_height
+                    || res.target_format != target_format
+            }
             None => true,
         };
         if !size_changed {
@@ -6930,7 +7078,6 @@ impl Renderer {
         }
         Self::unregister_layer_memory();
         let device = self.context.device.clone();
-        let target_format = self.format;
         let sample_count = self.sample_count.max(1);
 
         let features = self
@@ -6998,6 +7145,7 @@ impl Renderer {
 
         self.layer_res = Some(LayerResources {
             format,
+            target_format,
             sprite,
             shape,
             text,
@@ -7129,6 +7277,54 @@ impl Renderer {
         self.register_layer_memory();
     }
 
+    /// The clear value written into the Pure2D draw target.
+    ///
+    /// `wgpu::Color` clears are linear-light values.  In an sRGB-blended frame
+    /// the `Rgba16Float` root stores display-referred values, so the clear is
+    /// encoded first; in linear space (or the direct path) it is unchanged.
+    fn pure2d_clear_color(&self) -> wgpu::Color {
+        if self.pure2d_rooted && self.blend_space_2d.is_srgb() {
+            srgb_clear_color(self.clear_color)
+        } else {
+            self.clear_color
+        }
+    }
+
+    /// Builds (or resizes) the `Rgba16Float` root the Pure2D pass draws into.
+    ///
+    /// The root exists only when the adapter can blend `Rgba16Float`; otherwise
+    /// the Pure2D path draws straight into the output target in linear space.
+    fn ensure_pure2d_root(&mut self) {
+        if !self.pure2d_rooted {
+            return;
+        }
+        let size = (self.width.max(1), self.height.max(1));
+        let needs = self
+            .two_d_root
+            .as_ref()
+            .is_none_or(|root| root.size() != size);
+        if !needs {
+            return;
+        }
+        if self.two_d_root.is_some() {
+            ferrous_core::memory::unregister_gpu(
+                "2d:root",
+                ferrous_core::memory::Subsystem::Renderer2d,
+            );
+            self.two_d_root = None;
+        }
+        let present = self
+            .two_d_present
+            .get_or_insert_with(|| PresentPipeline::new(self.context.device.clone(), self.format));
+        let root = present.create_target(size.0, size.1);
+        ferrous_core::memory::register_gpu(
+            "2d:root",
+            root.bytes(),
+            ferrous_core::memory::Subsystem::Renderer2d,
+        );
+        self.two_d_root = Some(root);
+    }
+
     /// Applies the effect chain of layer `index` to its finished texture.
     ///
     /// Runs after the layer's own plan and before its parent composites it, so
@@ -7157,6 +7353,7 @@ impl Renderer {
             index,
             effects,
             scale,
+            self.renderer_2d_pure.blend_space(),
             &mut self.effect_uniforms,
         )
     }
@@ -7346,6 +7543,7 @@ impl Renderer {
                 &res,
                 *layer_index,
                 &self.layers_2d,
+                self.renderer_2d_pure.blend_space(),
                 &mut self.effect_uniforms,
             );
         }
@@ -7363,7 +7561,7 @@ impl Renderer {
                             view: target_view,
                             resolve_target: None,
                             ops: wgpu::Operations {
-                                load: wgpu::LoadOp::Clear(self.clear_color),
+                                load: wgpu::LoadOp::Clear(self.pure2d_clear_color()),
                                 store: wgpu::StoreOp::Store,
                             },
                         })],
@@ -7403,7 +7601,7 @@ impl Renderer {
                     view: target_view,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(self.clear_color),
+                        load: wgpu::LoadOp::Clear(self.pure2d_clear_color()),
                         store: wgpu::StoreOp::Store,
                     },
                 })],
@@ -7493,7 +7691,10 @@ impl Renderer {
     /// Ensures the destination snapshot used by the root plan.
     fn ensure_root_backdrop(&mut self) {
         let device = self.context.device.clone();
-        let format = self.format;
+        let format = self
+            .layer_res
+            .as_ref()
+            .map_or(self.format, |res| res.target_format);
         let (width, height) = (self.width, self.height);
         let Some(res) = self.layer_res.as_mut() else {
             return;
@@ -7873,6 +8074,7 @@ fn run_layer_mask(
     res: &LayerResources,
     index: u32,
     layers: &[LayerRecord],
+    space: BlendSpace2d,
     uniforms: &mut EffectUniformPool,
 ) -> u32 {
     let Some(record) = layers.get(index as usize) else {
@@ -7895,7 +8097,7 @@ fn run_layer_mask(
         return 0;
     };
 
-    let uniform = MaskUniform2d::new(mask);
+    let uniform = MaskUniform2d::new(mask).with_blend_space(space);
     let buffer = uniforms.next(device);
     queue.write_buffer(buffer, 0, uniform.as_bytes());
     let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -7961,6 +8163,7 @@ fn run_effect_chain(
     index: u32,
     effects: &[Effect2d],
     scale: f32,
+    space: BlendSpace2d,
     uniforms: &mut EffectUniformPool,
 ) -> u32 {
     let Some(layer) = res.textures.get(index as usize).and_then(Option::as_ref) else {
@@ -8027,6 +8230,8 @@ fn run_effect_chain(
                     offset: [offset[0] * scale, offset[1] * scale],
                     mode: 0.0,
                     strength: opacity,
+                    space: if space.is_srgb() { 1.0 } else { 0.0 },
+                    _pad: [0.0; 3],
                 };
                 passes += encode_effect_composite(
                     device,
@@ -8051,6 +8256,8 @@ fn run_effect_chain(
                     offset: [0.0, 0.0],
                     mode: 1.0,
                     strength: intensity,
+                    space: if space.is_srgb() { 1.0 } else { 0.0 },
+                    _pad: [0.0; 3],
                 };
                 passes += encode_effect_composite(
                     device,
@@ -8199,6 +8406,31 @@ fn encode_effect_composite(
 /// formats here) so the inventory matches what wgpu allocates instead of
 /// assuming RGBA8.  A format whose copy size is unknown (`Depth24Plus`) falls
 /// back to 4 bytes; the engine does not create one.
+/// Exact piecewise sRGB encode of one linear channel, in `0..=1`.
+fn srgb_encode_channel(value: f64) -> f64 {
+    let c = value.clamp(0.0, 1.0);
+    if c <= 0.003_130_8 {
+        c * 12.92
+    } else {
+        1.055 * c.powf(1.0 / 2.4) - 0.055
+    }
+}
+
+/// The clear value written into the sRGB root.
+///
+/// `wgpu::Color` clears are linear-light values (the hardware encodes them on
+/// an sRGB attachment).  The root is `Rgba16Float`, so when the frame blends in
+/// sRGB the clear must already be display-referred; alpha is linear coverage in
+/// both spaces.
+fn srgb_clear_color(color: wgpu::Color) -> wgpu::Color {
+    wgpu::Color {
+        r: srgb_encode_channel(color.r),
+        g: srgb_encode_channel(color.g),
+        b: srgb_encode_channel(color.b),
+        a: color.a,
+    }
+}
+
 fn texture_bytes(texture: &wgpu::Texture) -> u64 {
     let size = texture.size();
     let format = texture.format();

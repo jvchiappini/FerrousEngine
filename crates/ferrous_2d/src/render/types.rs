@@ -2,13 +2,14 @@
 //!
 //! # Colour-space contract (audit #12)
 //!
-//! The 2D pipeline renders in **linear light**. `ShapeInstance::color` and
-//! `SpriteInstance::color` are linear RGBA values; sRGB sprite/GUI textures are
-//! decoded to linear by wgpu on sample; and the output target is an `*Srgb`
-//! surface format, so wgpu applies the sRGB encode on write. Constants authored
-//! in display-referred sRGB must be converted to linear before being passed
-//! here (apply the sRGB EOTF: a display mid-grey of `0.5` becomes `~0.214`
-//! linear). This is the single colour semantic shared by shapes and sprites.
+//! The 2D pipeline renders in the frame's **blend space**
+//! ([`crate::render::BlendSpace2d`](crate::render::BlendSpace2d)): `Linear` by
+//! default, or display-referred sRGB.  The space is a camera-uniform value the
+//! fragment shaders read; instance colours stay **straight** in that space.
+//! Sprite/GUI textures are sRGB and decoded by wgpu on sample; the output is an
+//! `Rgba16Float` root that one present pass writes to the sRGB target.  In
+//! `Linear` the shaders write linear values and the hardware encodes on store,
+//! which is the historical behaviour.
 //!
 //! # Alpha contract
 //!
@@ -1572,8 +1573,11 @@ pub struct Uniform2d {
     /// origin so the fragment shader can map clip coordinates (which are in
     /// full framebuffer space) onto the view's own resolution.
     pub viewport_origin: [f32; 2],
-    /// Keeps `dash` (a `vec4` array) 16-byte aligned after the origin above.
-    pub _pad: [f32; 2],
+    /// `[blend_space, 0]`: the [`BlendSpace2d`](crate::render::BlendSpace2d)
+    /// code the fragment shaders use to encode colour (`0` = linear,
+    /// `1` = sRGB).  Also keeps `dash` (a `vec4` array) 16-byte aligned after
+    /// the origin above.
+    pub settings: [f32; 2],
     /// Dash table: 16 patterns × 8 lengths, stored as 32 `vec4` so the WGSL
     /// uniform array is 16-byte aligned. Slot `0` is unused (continuous).
     /// Pattern `i` uses `dash[i*2]` (lengths 0..3) and `dash[i*2+1]` (4..7).
@@ -1895,6 +1899,14 @@ impl MaskUniform2d {
             invert: if mask.invert { 1.0 } else { 0.0 },
             _pad: [0.0; 2],
         }
+    }
+
+    /// Records the frame's blend space in `_pad.x` so a luma mask decodes its
+    /// display-referred input before applying the luma weights.
+    #[must_use]
+    pub fn with_blend_space(mut self, space: crate::render::pipeline::BlendSpace2d) -> Self {
+        self._pad[0] = if space.is_srgb() { 1.0 } else { 0.0 };
+        self
     }
 
     /// The bytes to upload.

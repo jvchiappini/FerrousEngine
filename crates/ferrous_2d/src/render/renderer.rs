@@ -1,7 +1,7 @@
 use crate::render::{
-    BlendMode2d, Grid2dParams, GridPipeline, LazyPipeline, MeshVertex2d, PipelineConfig, ShapeGpu,
-    ShapePipeline, SpriteBatcher, SpriteInstance, SpritePipeline, Text2dPipeline, TextInstance,
-    TexturedMeshPipeline,
+    BlendMode2d, BlendSpace2d, Grid2dParams, GridPipeline, LazyPipeline, MeshVertex2d,
+    PipelineConfig, ShapeGpu, ShapePipeline, SpriteBatcher, SpriteInstance, SpritePipeline,
+    Text2dPipeline, TextInstance, TexturedMeshPipeline,
 };
 use ferrous_core::memory::{self, Subsystem};
 use glam::Mat4;
@@ -259,6 +259,9 @@ pub struct Renderer2d {
     /// `1` = legacy line stabiliser (pre-Phase-1 A/B switch, `?render=legacy`).
     /// Sent to the shader in `Uniform2d::padding.y`.
     legacy_2d: AtomicU32,
+    /// Blend and interpolation space sent to the fragment shaders
+    /// (`Uniform2d::settings.x`).
+    blend_space: AtomicU32,
     /// Dash table (16 patterns × up to 8 lengths, metres). Index 0 is unused.
     /// Written rarely (pattern registration), read every frame when the
     /// camera uniform is uploaded.
@@ -708,6 +711,7 @@ impl Renderer2d {
             scratch_reuse: true,
             pixel_ratio_bits: AtomicU32::new(1.0f32.to_bits()),
             legacy_2d: AtomicU32::new(0),
+            blend_space: AtomicU32::new(0),
             dash_table: Mutex::new([[0.0; 8]; 16]),
             gradient_table: Mutex::new(Vec::new()),
             grid_pipeline,
@@ -894,6 +898,7 @@ impl Renderer2d {
             scratch_reuse: true,
             pixel_ratio_bits: AtomicU32::new(1.0f32.to_bits()),
             legacy_2d: AtomicU32::new(0),
+            blend_space: AtomicU32::new(0),
             dash_table: Mutex::new([[0.0; 8]; 16]),
             gradient_table: Mutex::new(Vec::new()),
             grid_pipeline: LazyPipeline::lazy(config, build_grid_pipeline, "2D grid"),
@@ -974,6 +979,26 @@ impl Renderer2d {
     /// Whether the legacy line stabiliser is active.
     pub fn legacy_2d(&self) -> bool {
         self.legacy_2d.load(Ordering::Relaxed) != 0
+    }
+
+    /// Sets the blend and interpolation space of the next frames.
+    ///
+    /// The space is a per-frame camera-uniform value, so changing it costs
+    /// nothing and never rebuilds a pipeline.  The renderer still needs a
+    /// matching target: `Srgb` requires an `Rgba16Float` root (see the engine
+    /// `crate::renderer_core` Pure2D path) so the encoded values are not
+    /// decoded and blended by the hardware.
+    pub fn set_blend_space(&self, space: BlendSpace2d) {
+        self.blend_space.store(space.code(), Ordering::Relaxed);
+    }
+
+    /// The blend and interpolation space of the next frames.
+    #[must_use]
+    pub fn blend_space(&self) -> BlendSpace2d {
+        match self.blend_space.load(Ordering::Relaxed) {
+            1 => BlendSpace2d::Srgb,
+            _ => BlendSpace2d::Linear,
+        }
     }
 
     /// Registers a shader dash pattern. `id` must be `1..=15` (`0` = solid).
@@ -1076,7 +1101,14 @@ impl Renderer2d {
             resolution: resolution.to_array(),
             padding: [self.pixel_ratio(), if self.legacy_2d() { 1.0 } else { 0.0 }],
             viewport_origin: viewport_origin.to_array(),
-            _pad: [0.0; 2],
+            settings: [
+                if self.blend_space().is_srgb() {
+                    1.0
+                } else {
+                    0.0
+                },
+                0.0,
+            ],
             dash,
             gradients: self.gradient_slots(),
         }
@@ -1419,7 +1451,14 @@ impl Renderer2d {
             padding: [self.pixel_ratio(), if self.legacy_2d() { 1.0 } else { 0.0 }],
             // The single main camera fills the whole target.
             viewport_origin: [0.0, 0.0],
-            _pad: [0.0; 2],
+            settings: [
+                if self.blend_space().is_srgb() {
+                    1.0
+                } else {
+                    0.0
+                },
+                0.0,
+            ],
             dash,
             gradients: self.gradient_slots(),
         };

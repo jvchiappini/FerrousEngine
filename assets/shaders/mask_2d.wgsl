@@ -15,7 +15,7 @@
 // Uniform layout (std140):
 //   mode:   f32   offset 0  (0 = alpha, 1 = luma)
 //   invert: f32   offset 4  (1 = inverted)
-//   _pad:   vec2  offset 8
+//   _pad:   vec2  offset 8  (x = blend-space code: 0 linear, 1 sRGB)
 
 struct MaskParams {
     mode: f32,
@@ -48,6 +48,14 @@ fn vs_main(@builtin(vertex_index) vertex_index: u32) -> VertexOutput {
     return out;
 }
 
+// Exact piecewise sRGB decode of one display-referred channel.
+fn p2d_srgb_to_linear(channel: f32) -> f32 {
+    let c = clamp(channel, 0.0, 1.0);
+    if (c <= 0.04045) {
+        return c / 12.92;
+    }
+    return pow((c + 0.055) / 1.055, 2.4);
+}
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let content = textureSample(content_tex, content_sampler, in.uv);
@@ -55,7 +63,20 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 
     var coverage = mask.a;
     if (params.mode > 0.5) {
-        coverage = dot(mask.rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
+        // Luma reads the mask's straight colour. In an sRGB frame the stored
+        // premultiplied values are display-referred, so decode them to linear
+        // before applying the Rec.709 luma weights.
+        var mask_rgb = mask.rgb;
+        if (params._pad.x > 0.5) {
+            let a = max(mask.a, 1e-6);
+            let straight = mask.rgb / a;
+            mask_rgb = vec3<f32>(
+                p2d_srgb_to_linear(straight.r),
+                p2d_srgb_to_linear(straight.g),
+                p2d_srgb_to_linear(straight.b),
+            ) * a;
+        }
+        coverage = dot(mask_rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
     }
     coverage = clamp(coverage, 0.0, 1.0);
     if (params.invert > 0.5) {
@@ -63,3 +84,4 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     }
     return content * coverage;
 }
+
