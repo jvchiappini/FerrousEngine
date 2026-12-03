@@ -69,11 +69,12 @@ pub use pipeline::InstancingPipeline;
 use ferrous_2d::handle::SlotRegistry;
 use ferrous_2d::render::{
     BlendMode2d, BlendSpace2d, BlurEffectPipeline, BlurKernel2d, BlurUniform2d, CompositeInstance,
-    CompositePipeline, DrawCommand2d, Effect2d, EffectCompositePipeline, EffectUniform2d, FontId2d,
-    GlyphDraw2d, Layer2d, LayerError, Mask2d, MaskPipeline, MaskUniform2d, MeshBatcher2d,
-    MeshDraw2d, MeshVertex2d, PresentPipeline, PresentTarget, Renderer2d, ShapeBatcher,
-    ShapePipeline, SpriteBatchEntry, SpritePipeline, Text2dPipeline, TextInstance, TextStyle2d,
-    TexturedMeshPipeline, MAX_EFFECTS_PER_LAYER, MAX_LAYER_DEPTH_2D,
+    CompositePipeline, Curve2d, CurveLutId2d, DisplacementEffectPipeline, DrawCommand2d, Effect2d,
+    EffectCompositePipeline, EffectUniform2d, FinishingEffectPipeline, FinishingUniform2d,
+    FontId2d, GlyphDraw2d, Layer2d, LayerError, Lut3dData2d, LutId2d, Mask2d, MaskPipeline,
+    MaskUniform2d, MeshBatcher2d, MeshDraw2d, MeshVertex2d, PresentPipeline, PresentTarget,
+    Renderer2d, ShapeBatcher, ShapePipeline, SpriteBatchEntry, SpritePipeline, Text2dPipeline,
+    TextInstance, TextStyle2d, TexturedMeshPipeline, MAX_EFFECTS_PER_LAYER, MAX_LAYER_DEPTH_2D,
 };
 use ferrous_font::{FontError, GlyphLayout, LineMetrics, TextAlign, TextMetrics};
 
@@ -277,11 +278,231 @@ struct EffectTargets {
     views: [wgpu::TextureView; 2],
 }
 
+/// A registered curve table: a 4x256 `Rgba16Float` texture
+/// (`r` = master, `g` = red, `b` = green, `a` = blue).
+struct CurveLutGpu {
+    _texture: wgpu::Texture,
+    view: wgpu::TextureView,
+}
+
+/// A registered 3-D LUT plus the metadata the shader needs.
+struct Lut3dGpu {
+    _texture: wgpu::Texture,
+    view: wgpu::TextureView,
+    size: u32,
+    domain_min: [f32; 3],
+    domain_max: [f32; 3],
+}
+
+/// The renderer-owned finishing side tables.
+///
+/// Curve LUTs and 3-D LUTs are uploaded once at registration and persist
+/// across frames and resizes.  Id `0` of each kind is the identity table, so
+/// non-curve / non-LUT passes always have a valid binding.
+struct FinishingGpu {
+    curve_luts: std::collections::HashMap<u32, CurveLutGpu>,
+    lut3d: std::collections::HashMap<u32, Lut3dGpu>,
+    identity_curve: CurveLutGpu,
+    identity_lut: Lut3dGpu,
+    next_curve_id: u32,
+    next_lut_id: u32,
+}
+
+impl FinishingGpu {
+    fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
+        let identity = Curve2d::identity();
+        let samples = [
+            identity.sample_256(),
+            identity.sample_256(),
+            identity.sample_256(),
+            identity.sample_256(),
+        ];
+        let identity_curve = create_curve_texture(device, queue, &samples);
+        let identity_lut = create_lut3d_texture(device, queue, &Lut3dData2d::identity());
+        ferrous_core::memory::register_gpu(
+            "2d:curve lut identity",
+            ferrous_2d::render::CURVE_LUT_SAMPLES as u64 * 8,
+            ferrous_core::memory::Subsystem::Renderer2d,
+        );
+        ferrous_core::memory::register_gpu(
+            "2d:3d lut identity",
+            2 * 2 * 2 * 8,
+            ferrous_core::memory::Subsystem::Renderer2d,
+        );
+        Self {
+            curve_luts: std::collections::HashMap::new(),
+            lut3d: std::collections::HashMap::new(),
+            identity_curve,
+            identity_lut,
+            next_curve_id: 1,
+            next_lut_id: 1,
+        }
+    }
+
+    fn register_curve(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        samples: &[[f32; ferrous_2d::render::CURVE_LUT_SAMPLES]; 4],
+    ) -> CurveLutId2d {
+        let id = self.next_curve_id;
+        self.next_curve_id = self.next_curve_id.saturating_add(1);
+        let lut = create_curve_texture(device, queue, samples);
+        self.curve_luts.insert(id, lut);
+        ferrous_core::memory::register_gpu(
+            format!("2d:curve lut {id}"),
+            ferrous_2d::render::CURVE_LUT_SAMPLES as u64 * 8,
+            ferrous_core::memory::Subsystem::Renderer2d,
+        );
+        CurveLutId2d(id)
+    }
+
+    fn register_lut(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        lut: &Lut3dData2d,
+    ) -> LutId2d {
+        let id = self.next_lut_id;
+        self.next_lut_id = self.next_lut_id.saturating_add(1);
+        self.lut3d
+            .insert(id, create_lut3d_texture(device, queue, lut));
+        ferrous_core::memory::register_gpu(
+            format!("2d:3d lut {id}"),
+            u64::from(lut.size()) * u64::from(lut.size()) * u64::from(lut.size()) * 8,
+            ferrous_core::memory::Subsystem::Renderer2d,
+        );
+        LutId2d(id)
+    }
+
+    fn curve_view(&self, id: CurveLutId2d) -> &wgpu::TextureView {
+        self.curve_luts
+            .get(&id.raw())
+            .map_or(&self.identity_curve.view, |entry| &entry.view)
+    }
+
+    fn lut(&self, id: LutId2d) -> &Lut3dGpu {
+        self.lut3d.get(&id.raw()).unwrap_or(&self.identity_lut)
+    }
+}
+
+fn create_curve_texture(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    samples: &[[f32; ferrous_2d::render::CURVE_LUT_SAMPLES]; 4],
+) -> CurveLutGpu {
+    let size = ferrous_2d::render::CURVE_LUT_SAMPLES;
+    let width = u32::try_from(size).unwrap_or(1);
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("Pure2D Curve LUT"),
+        size: wgpu::Extent3d {
+            width,
+            height: 1,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba16Float,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    let mut data = Vec::with_capacity(size * 4);
+    for (((r, g), b), a) in samples[0]
+        .iter()
+        .zip(&samples[1])
+        .zip(&samples[2])
+        .zip(&samples[3])
+    {
+        data.push(ferrous_2d::render::f32_to_f16(*r));
+        data.push(ferrous_2d::render::f32_to_f16(*g));
+        data.push(ferrous_2d::render::f32_to_f16(*b));
+        data.push(ferrous_2d::render::f32_to_f16(*a));
+    }
+    queue.write_texture(
+        wgpu::ImageCopyTexture {
+            texture: &texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        bytemuck::cast_slice(&data),
+        wgpu::ImageDataLayout {
+            offset: 0,
+            bytes_per_row: Some(width * 8),
+            rows_per_image: Some(1),
+        },
+        wgpu::Extent3d {
+            width,
+            height: 1,
+            depth_or_array_layers: 1,
+        },
+    );
+    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+    CurveLutGpu {
+        _texture: texture,
+        view,
+    }
+}
+
+fn create_lut3d_texture(device: &wgpu::Device, queue: &wgpu::Queue, lut: &Lut3dData2d) -> Lut3dGpu {
+    let size = lut.size();
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("Pure2D 3-D LUT"),
+        size: wgpu::Extent3d {
+            width: size,
+            height: size,
+            depth_or_array_layers: size,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D3,
+        format: wgpu::TextureFormat::Rgba16Float,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    let mut data = Vec::with_capacity(lut.data().len() * 4);
+    for entry in lut.data() {
+        data.push(ferrous_2d::render::f32_to_f16(entry[0]));
+        data.push(ferrous_2d::render::f32_to_f16(entry[1]));
+        data.push(ferrous_2d::render::f32_to_f16(entry[2]));
+        data.push(ferrous_2d::render::f32_to_f16(1.0));
+    }
+    queue.write_texture(
+        wgpu::ImageCopyTexture {
+            texture: &texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        bytemuck::cast_slice(&data),
+        wgpu::ImageDataLayout {
+            offset: 0,
+            bytes_per_row: Some(size * 8),
+            rows_per_image: Some(size),
+        },
+        wgpu::Extent3d {
+            width: size,
+            height: size,
+            depth_or_array_layers: size,
+        },
+    );
+    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+    Lut3dGpu {
+        _texture: texture,
+        view,
+        size,
+        domain_min: lut.domain_min(),
+        domain_max: lut.domain_max(),
+    }
+}
+
 // Both effect uniforms must fit one pool slot.
 const _: () = assert!(
     std::mem::size_of::<BlurUniform2d>() as u64 <= EffectUniformPool::SLOT_SIZE
         && std::mem::size_of::<ferrous_2d::render::EffectUniform2d>() as u64
             <= EffectUniformPool::SLOT_SIZE
+        && std::mem::size_of::<FinishingUniform2d>() as u64 <= EffectUniformPool::SLOT_SIZE
 );
 
 /// Pooled uniform buffers for the full-target pass of one frame (blur, effect
@@ -361,6 +582,10 @@ struct LayerResources {
     composite_effect: EffectCompositePipeline,
     /// Alpha / luma mask multiply pipeline (layer format).
     mask: MaskPipeline,
+    /// Per-pixel finishing-pass pipeline (layer format).
+    finishing_effect: FinishingEffectPipeline,
+    /// Two-input displacement pipeline (layer format).
+    displacement_effect: DisplacementEffectPipeline,
     /// Destination snapshot for the root plan.
     root_backdrop: Option<BackdropTexture>,
     /// Destination snapshots for nested layers, indexed by layer index.
@@ -1733,6 +1958,8 @@ pub struct Renderer {
     layer_error_2d: Option<LayerError>,
     /// Per-format layer pipelines and the pooled offscreen textures.
     layer_res: Option<LayerResources>,
+    /// Renderer-owned curve and 3-D LUT side tables for finishing passes.
+    finishing_gpu: Option<FinishingGpu>,
     /// Reusable composite instance staging.
     composite_instances: Vec<CompositeInstance>,
     /// Persistent GPU buffer for [`Self::composite_instances`].
@@ -2069,6 +2296,7 @@ impl Renderer {
             frame_uses_layers: false,
             layer_error_2d: None,
             layer_res: None,
+            finishing_gpu: None,
             composite_instances: Vec::new(),
             composite_buffer: None,
             composite_capacity: 0,
@@ -6083,6 +6311,83 @@ impl Renderer {
         Ok(id)
     }
 
+    /// Registers a four-curve table for [`Effect2d::Curves`].
+    ///
+    /// Each [`Curve2d`] is validated when it is built; the renderer samples it
+    /// to 256 entries per channel and uploads one `Rgba16Float` texture
+    /// (`r` = master, `g` = red, `b` = green, `a` = blue).  The returned id is
+    /// stable for the renderer's lifetime.  [`CurveLutId2d::IDENTITY`] needs no
+    /// registration.
+    pub fn register_curve_lut_2d(
+        &mut self,
+        master: &Curve2d,
+        red: &Curve2d,
+        green: &Curve2d,
+        blue: &Curve2d,
+    ) -> CurveLutId2d {
+        let samples = [
+            master.sample_256(),
+            red.sample_256(),
+            green.sample_256(),
+            blue.sample_256(),
+        ];
+        let device = self.context.device.clone();
+        let queue = self.context.queue.clone();
+        if self.finishing_gpu.is_none() {
+            self.finishing_gpu = Some(FinishingGpu::new(&device, &queue));
+        }
+        if let Some(finishing) = self.finishing_gpu.as_mut() {
+            finishing.register_curve(&device, &queue, &samples)
+        } else {
+            CurveLutId2d::IDENTITY
+        }
+    }
+
+    /// Registers a validated 3-D LUT for [`Effect2d::Lut`].
+    ///
+    /// The data is uploaded verbatim as a `size`-cubed `Rgba16Float` 3-D
+    /// texture in `.cube` order (red fastest); the shader uses tetrahedral
+    /// interpolation.  [`LutId2d::IDENTITY`] needs no registration.
+    ///
+    /// For a `.cube` file, parse it with `ferrous_assets::Lut3d` (enabled by the
+    /// `assets` feature) and convert its fields into a [`Lut3dData2d`].
+    pub fn register_lut_3d_2d(&mut self, lut: &Lut3dData2d) -> LutId2d {
+        let device = self.context.device.clone();
+        let queue = self.context.queue.clone();
+        if self.finishing_gpu.is_none() {
+            self.finishing_gpu = Some(FinishingGpu::new(&device, &queue));
+        }
+        if let Some(finishing) = self.finishing_gpu.as_mut() {
+            finishing.register_lut(&device, &queue, lut)
+        } else {
+            LutId2d::IDENTITY
+        }
+    }
+
+    /// Registers a `.cube` LUT parsed by `ferrous_assets::Lut3d`.
+    ///
+    /// Available with the `assets` feature.  Re-validates the parts into a
+    /// [`Lut3dData2d`] so the GPU path has one source of truth for the size and
+    /// domain checks.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ferrous_2d::render::LutDataError`] if the parsed LUT is not
+    /// uploadable (size, entry count, finite values or domain).
+    #[cfg(feature = "assets")]
+    pub fn register_lut_3d_cube_2d(
+        &mut self,
+        lut: &ferrous_assets::Lut3d,
+    ) -> Result<LutId2d, ferrous_2d::render::LutDataError> {
+        let data = Lut3dData2d::new(
+            lut.size(),
+            lut.data().to_vec(),
+            lut.domain_min(),
+            lut.domain_max(),
+        )?;
+        Ok(self.register_lut_3d_2d(&data))
+    }
+
     /// Opens a temporal-accumulation sequence for the Pure2D path.
     ///
     /// The sequence renders several sub-frames into the normal output target,
@@ -6985,15 +7290,9 @@ impl Renderer {
             .enumerate()
             .find(|(_, effect)| !effect.is_valid())
         {
-            let reason = match effect {
-                Effect2d::Blur { .. } => "blur radius must be finite and non-negative",
-                Effect2d::DropShadow { .. } => {
-                    "drop shadow color, offset and opacity must be finite, and the radius non-negative"
-                }
-                Effect2d::Glow { .. } => {
-                    "glow color, radius and intensity must be finite, and the radius non-negative"
-                }
-            };
+            let reason = effect
+                .validation_error()
+                .unwrap_or("effect parameters are invalid");
             let err = LayerError::InvalidEffect {
                 index: index as u32,
                 reason,
@@ -7001,6 +7300,43 @@ impl Renderer {
             self.layer_error_2d = Some(err);
             log::warn!("push_layer_2d_with_effects rejected: {err}");
             return Err(err);
+        }
+        // Side-table ids and the displacement map layer are cross-frame state,
+        // so validate them here where the typed error can reach the caller.
+        for (index, effect) in effects.iter().enumerate() {
+            let reason: Option<&'static str> = match *effect {
+                Effect2d::Curves { curves } => {
+                    let missing = curves.raw() != 0
+                        && !self
+                            .finishing_gpu
+                            .as_ref()
+                            .is_some_and(|f| f.curve_luts.contains_key(&curves.raw()));
+                    missing.then_some("curve LUT id is not registered")
+                }
+                Effect2d::Lut { lut, .. } => {
+                    let missing = lut.raw() != 0
+                        && !self
+                            .finishing_gpu
+                            .as_ref()
+                            .is_some_and(|f| f.lut3d.contains_key(&lut.raw()));
+                    missing.then_some("3-D LUT id is not registered")
+                }
+                Effect2d::Displacement { map_layer, .. } => {
+                    let unavailable = map_layer >= self.layer_next_index
+                        || self.layer_stack_2d.contains(&map_layer);
+                    unavailable.then_some("displacement map layer is not a live layer")
+                }
+                _ => None,
+            };
+            if let Some(reason) = reason {
+                let err = LayerError::InvalidEffect {
+                    index: index as u32,
+                    reason,
+                };
+                self.layer_error_2d = Some(err);
+                log::warn!("push_layer_2d_with_effects rejected: {err}");
+                return Err(err);
+            }
         }
         if !desc.opacity.is_finite() {
             let err = LayerError::InvalidOpacity {
@@ -7281,6 +7617,8 @@ impl Renderer {
         let blur_effect = BlurEffectPipeline::new(device.clone(), format, 1, None);
         let composite_effect = EffectCompositePipeline::new(device.clone(), format, 1, None);
         let mask = MaskPipeline::new(device.clone(), format, 1, None);
+        let finishing_effect = FinishingEffectPipeline::new(device.clone(), format, 1, None);
+        let displacement_effect = DisplacementEffectPipeline::new(device.clone(), format, 1, None);
 
         self.layer_res = Some(LayerResources {
             format,
@@ -7300,6 +7638,8 @@ impl Renderer {
             blur_effect,
             composite_effect,
             mask,
+            finishing_effect,
+            displacement_effect,
             root_backdrop: None,
             layer_backdrops: Vec::new(),
             effect_targets: Vec::new(),
@@ -7309,6 +7649,10 @@ impl Renderer {
             width: layer_width,
             height: layer_height,
         });
+        if self.finishing_gpu.is_none() {
+            let queue = self.context.queue.clone();
+            self.finishing_gpu = Some(FinishingGpu::new(&device, &queue));
+        }
     }
 
     /// Ensures the pooled offscreen texture for `index` exists.
@@ -7469,13 +7813,19 @@ impl Renderer {
     /// Runs after the layer's own plan and before its parent composites it, so
     /// the parent sees the effected image.  Returns the number of passes
     /// encoded.
+    #[allow(clippy::too_many_arguments)]
     fn apply_layer_effects(
-        &mut self,
         encoder: &mut wgpu::CommandEncoder,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
         res: &LayerResources,
+        layers_2d: &[LayerRecord],
         index: u32,
+        space: BlendSpace2d,
+        uniforms: &mut EffectUniformPool,
+        finishing: &FinishingGpu,
     ) -> u32 {
-        let effects = match self.layers_2d.get(index as usize) {
+        let effects = match layers_2d.get(index as usize) {
             Some(record) if !record.effects.is_empty() => record.effects.as_slice(),
             _ => return 0,
         };
@@ -7485,15 +7835,7 @@ impl Renderer {
             .and_then(|entry| entry.as_ref())
             .map_or(1.0, |layer| layer.scale);
         run_effect_chain(
-            &self.context.device,
-            &self.context.queue,
-            encoder,
-            res,
-            index,
-            effects,
-            scale,
-            self.renderer_2d_pure.blend_space(),
-            &mut self.effect_uniforms,
+            device, queue, encoder, res, index, effects, scale, space, uniforms, finishing,
         )
     }
 
@@ -7674,7 +8016,19 @@ impl Renderer {
                     a: 0.0,
                 }),
             );
-            passes += self.apply_layer_effects(encoder, &res, *layer_index);
+            if let Some(finishing) = self.finishing_gpu.as_ref() {
+                passes += Self::apply_layer_effects(
+                    encoder,
+                    &self.context.device,
+                    &self.context.queue,
+                    &res,
+                    &self.layers_2d,
+                    *layer_index,
+                    self.renderer_2d_pure.blend_space(),
+                    &mut self.effect_uniforms,
+                    finishing,
+                );
+            }
             passes += run_layer_mask(
                 &self.context.device,
                 &self.context.queue,
@@ -8304,6 +8658,7 @@ fn run_effect_chain(
     scale: f32,
     space: BlendSpace2d,
     uniforms: &mut EffectUniformPool,
+    finishing: &FinishingGpu,
 ) -> u32 {
     let Some(layer) = res.textures.get(index as usize).and_then(Option::as_ref) else {
         return 0;
@@ -8329,41 +8684,68 @@ fn run_effect_chain(
     let mut current = 0usize;
     let mut passes = 0u32;
     for effect in effects {
-        let kernel = BlurKernel2d::new(effect.blur_radius() * scale);
-        // With three textures, current + 1 and current + 2 are always free
-        // and distinct, so every pass reads and writes different textures.
-        let horizontal = (current + 1) % 3;
-        let vertical = (current + 2) % 3;
-        passes += encode_blur_pass(
-            device,
-            queue,
-            encoder,
-            res,
-            uniforms,
-            &kernel,
-            [1.0, 0.0],
-            views[current],
-            views[horizontal],
-        );
-        passes += encode_blur_pass(
-            device,
-            queue,
-            encoder,
-            res,
-            uniforms,
-            &kernel,
-            [0.0, 1.0],
-            views[horizontal],
-            views[vertical],
-        );
+        // With three textures, current + 1 and current + 2 are always free and
+        // distinct, so every pass reads and writes different textures.
         match *effect {
-            Effect2d::Blur { .. } => current = vertical,
+            Effect2d::Blur { .. } => {
+                let kernel = BlurKernel2d::new(effect.blur_radius() * scale);
+                let horizontal = (current + 1) % 3;
+                let vertical = (current + 2) % 3;
+                passes += encode_blur_pass(
+                    device,
+                    queue,
+                    encoder,
+                    res,
+                    uniforms,
+                    &kernel,
+                    [1.0, 0.0],
+                    views[current],
+                    views[horizontal],
+                );
+                passes += encode_blur_pass(
+                    device,
+                    queue,
+                    encoder,
+                    res,
+                    uniforms,
+                    &kernel,
+                    [0.0, 1.0],
+                    views[horizontal],
+                    views[vertical],
+                );
+                current = vertical;
+            }
             Effect2d::DropShadow {
                 color,
                 offset,
                 blur: _,
                 opacity,
             } => {
+                let kernel = BlurKernel2d::new(effect.blur_radius() * scale);
+                let horizontal = (current + 1) % 3;
+                let vertical = (current + 2) % 3;
+                passes += encode_blur_pass(
+                    device,
+                    queue,
+                    encoder,
+                    res,
+                    uniforms,
+                    &kernel,
+                    [1.0, 0.0],
+                    views[current],
+                    views[horizontal],
+                );
+                passes += encode_blur_pass(
+                    device,
+                    queue,
+                    encoder,
+                    res,
+                    uniforms,
+                    &kernel,
+                    [0.0, 1.0],
+                    views[horizontal],
+                    views[vertical],
+                );
                 let uniform = EffectUniform2d {
                     color,
                     offset: [offset[0] * scale, offset[1] * scale],
@@ -8390,6 +8772,31 @@ fn run_effect_chain(
                 radius: _,
                 intensity,
             } => {
+                let kernel = BlurKernel2d::new(effect.blur_radius() * scale);
+                let horizontal = (current + 1) % 3;
+                let vertical = (current + 2) % 3;
+                passes += encode_blur_pass(
+                    device,
+                    queue,
+                    encoder,
+                    res,
+                    uniforms,
+                    &kernel,
+                    [1.0, 0.0],
+                    views[current],
+                    views[horizontal],
+                );
+                passes += encode_blur_pass(
+                    device,
+                    queue,
+                    encoder,
+                    res,
+                    uniforms,
+                    &kernel,
+                    [0.0, 1.0],
+                    views[horizontal],
+                    views[vertical],
+                );
                 let uniform = EffectUniform2d {
                     color,
                     offset: [0.0, 0.0],
@@ -8411,6 +8818,117 @@ fn run_effect_chain(
                 );
                 current = horizontal;
             }
+            Effect2d::DirectionalBlur {
+                angle_degrees,
+                distance_px,
+            } => {
+                let kernel = BlurKernel2d::new(distance_px * scale);
+                let radians = angle_degrees.to_radians();
+                let direction = [radians.cos(), radians.sin()];
+                let next = (current + 1) % 3;
+                passes += encode_blur_pass(
+                    device,
+                    queue,
+                    encoder,
+                    res,
+                    uniforms,
+                    &kernel,
+                    direction,
+                    views[current],
+                    views[next],
+                );
+                current = next;
+            }
+            Effect2d::Displacement { map_layer, .. } => {
+                let Some(map) = res
+                    .textures
+                    .get(map_layer as usize)
+                    .and_then(Option::as_ref)
+                else {
+                    continue;
+                };
+                let Some(uniform) = ferrous_2d::render::displacement_uniform(effect, space, scale)
+                else {
+                    continue;
+                };
+                let next = (current + 1) % 3;
+                passes += encode_displacement_pass(
+                    device,
+                    queue,
+                    encoder,
+                    res,
+                    uniforms,
+                    &uniform,
+                    views[current],
+                    &map.view,
+                    views[next],
+                );
+                current = next;
+            }
+            Effect2d::Lut { lut, amount } => {
+                let record = finishing.lut(lut);
+                let uniform = ferrous_2d::render::lut_uniform(
+                    space,
+                    record.size,
+                    record.domain_min,
+                    record.domain_max,
+                    amount,
+                );
+                let next = (current + 1) % 3;
+                passes += encode_finishing_pass(
+                    device,
+                    queue,
+                    encoder,
+                    res,
+                    uniforms,
+                    &uniform,
+                    views[current],
+                    views[next],
+                    &finishing.identity_curve.view,
+                    &record.view,
+                );
+                current = next;
+            }
+            Effect2d::Curves { curves } => {
+                let Some(uniform) = ferrous_2d::render::finishing_uniform(effect, space, scale)
+                else {
+                    continue;
+                };
+                let next = (current + 1) % 3;
+                passes += encode_finishing_pass(
+                    device,
+                    queue,
+                    encoder,
+                    res,
+                    uniforms,
+                    &uniform,
+                    views[current],
+                    views[next],
+                    finishing.curve_view(curves),
+                    &finishing.identity_lut.view,
+                );
+                current = next;
+            }
+            _ => {
+                let Some(uniform) = ferrous_2d::render::finishing_uniform(effect, space, scale)
+                else {
+                    continue;
+                };
+                let next = (current + 1) % 3;
+                passes += encode_finishing_pass(
+                    device,
+                    queue,
+                    encoder,
+                    res,
+                    uniforms,
+                    &uniform,
+                    views[current],
+                    views[next],
+                    &finishing.identity_curve.view,
+                    &finishing.identity_lut.view,
+                );
+                current = next;
+            }
         }
     }
     if current != 0 {
@@ -8421,6 +8939,125 @@ fn run_effect_chain(
         );
     }
     passes
+}
+
+/// Encodes one per-pixel finishing pass into `target`.
+#[allow(clippy::too_many_arguments)]
+fn encode_finishing_pass(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    encoder: &mut wgpu::CommandEncoder,
+    res: &LayerResources,
+    uniforms: &mut EffectUniformPool,
+    uniform: &FinishingUniform2d,
+    source: &wgpu::TextureView,
+    target: &wgpu::TextureView,
+    curve: &wgpu::TextureView,
+    lut: &wgpu::TextureView,
+) -> u32 {
+    let buffer = uniforms.next(device);
+    queue.write_buffer(buffer, 0, uniform.as_bytes());
+    let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("Pure2D Finishing Effect Bind Group"),
+        layout: &res.finishing_effect.bind_group_layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(source),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::Sampler(&res.sampler),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: buffer.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: wgpu::BindingResource::TextureView(curve),
+            },
+            wgpu::BindGroupEntry {
+                binding: 4,
+                resource: wgpu::BindingResource::TextureView(lut),
+            },
+        ],
+    });
+    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some("Pure2D Finishing Effect Pass"),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view: target,
+            resolve_target: None,
+            ops: wgpu::Operations {
+                load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                store: wgpu::StoreOp::Store,
+            },
+        })],
+        depth_stencil_attachment: None,
+        timestamp_writes: None,
+        occlusion_query_set: None,
+    });
+    pass.set_pipeline(res.finishing_effect.pipeline());
+    pass.set_bind_group(0, &bind_group, &[]);
+    pass.draw(0..3, 0..1);
+    1
+}
+
+/// Encodes one displacement pass into `target`.
+#[allow(clippy::too_many_arguments)]
+fn encode_displacement_pass(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    encoder: &mut wgpu::CommandEncoder,
+    res: &LayerResources,
+    uniforms: &mut EffectUniformPool,
+    uniform: &FinishingUniform2d,
+    source: &wgpu::TextureView,
+    map: &wgpu::TextureView,
+    target: &wgpu::TextureView,
+) -> u32 {
+    let buffer = uniforms.next(device);
+    queue.write_buffer(buffer, 0, uniform.as_bytes());
+    let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("Pure2D Displacement Effect Bind Group"),
+        layout: &res.displacement_effect.bind_group_layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(source),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::Sampler(&res.sampler),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: buffer.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: wgpu::BindingResource::TextureView(map),
+            },
+        ],
+    });
+    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some("Pure2D Displacement Effect Pass"),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view: target,
+            resolve_target: None,
+            ops: wgpu::Operations {
+                load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                store: wgpu::StoreOp::Store,
+            },
+        })],
+        depth_stencil_attachment: None,
+        timestamp_writes: None,
+        occlusion_query_set: None,
+    });
+    pass.set_pipeline(res.displacement_effect.pipeline());
+    pass.set_bind_group(0, &bind_group, &[]);
+    pass.draw(0..3, 0..1);
+    1
 }
 
 /// Encodes one direction of a separable Gaussian blur into `target`.

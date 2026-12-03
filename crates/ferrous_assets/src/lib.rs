@@ -36,6 +36,12 @@ pub mod gltf_loader;
 #[cfg(all(feature = "gpu", feature = "image"))]
 pub mod texture;
 
+/// Adobe `.cube` 3-D LUT parsing and validation (no GPU or image dependency).
+pub mod lut;
+
+/// CPU-side 3-D LUT and its parser errors.
+pub use lut::{Lut3d, LutError};
+
 // ── Phase 5: asset pipeline ─────────────────────────────────────────────────
 // The core asset types have been extracted into `ferrous_asset_types`.
 // We retain re-exports here for backward compatibility so existing imports

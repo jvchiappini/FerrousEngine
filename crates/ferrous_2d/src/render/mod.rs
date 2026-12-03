@@ -12,6 +12,9 @@ pub mod batch;
 /// Layer effects: the Gaussian blur kernel and the drop-shadow, blur and glow
 /// descriptions ([`Effect2d`]).
 pub mod effects;
+/// Finishing passes: colour grading, texture, lens and displacement effects,
+/// curve / LUT side tables and their host uniforms.
+pub mod finishing;
 /// CPU-side gradient encoding for the Pure2D shaders ([GradientTable2d]).
 pub mod gradient;
 /// Generic textured triangle meshes: vertex type, per-frame arena and draw
@@ -31,6 +34,7 @@ pub mod types;
 pub use accumulation::*;
 pub use batch::*;
 pub use effects::*;
+pub use finishing::*;
 pub use gradient::*;
 pub use mesh::*;
 pub use pipeline::*;

@@ -55,6 +55,7 @@ nav:
     - Blending and Layers: ferrous_2d/blend.md
     - Blend Space: ferrous_2d/blend-space.md
     - Layer Effects: ferrous_2d/effects.md
+    - Finishing Effects: ferrous_2d/finishing-effects.md
     - Layer Masks: ferrous_2d/masks.md
     - Temporal Accumulation: ferrous_2d/accumulation.md
     - Picking: ferrous_2d/picking.md

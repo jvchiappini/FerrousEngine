@@ -1180,6 +1180,149 @@ impl MaskPipeline {
     }
 }
 
+/// Render pipeline for the per-pixel finishing passes.
+///
+/// Group 0 binds the source texture (`0`/`1`), the per-pass uniform (`2`, see
+/// [`FinishingUniform2d`](crate::render::FinishingUniform2d)), the curve table
+/// (`3`, a 4x256 `Rgba16Float` texture read with `textureLoad`) and the 3-D
+/// LUT (`4`, read with `textureLoad` and tetrahedral interpolation).  The
+/// curve and LUT bindings are always present; non-curve / non-LUT passes bind
+/// the identity tables, so a single bind-group layout serves every mode.
+pub struct FinishingEffectPipeline {
+    /// GPU device the pipeline was created on.
+    pub device: Arc<wgpu::Device>,
+    pipeline: wgpu::RenderPipeline,
+    /// Bind group 0: source + sampler + uniform + curve LUT + 3-D LUT.
+    pub bind_group_layout: wgpu::BindGroupLayout,
+}
+
+impl FinishingEffectPipeline {
+    /// Builds the pipeline for `output_format`.
+    pub fn new(
+        device: Arc<wgpu::Device>,
+        output_format: wgpu::TextureFormat,
+        sample_count: u32,
+        cache: Option<&wgpu::PipelineCache>,
+    ) -> Self {
+        let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("2D Finishing Effect Bind Group Layout"),
+            entries: &[
+                texture_entry(0),
+                sampler_entry(1),
+                uniform_entry(2),
+                texture_entry_unfilterable(3),
+                texture_3d_entry_unfilterable(4),
+            ],
+        });
+        let shader = create_shader(
+            &device,
+            "2D Finishing Effect Shader",
+            include_str!("../../../../assets/shaders/effect_finishing_2d.wgsl").to_string(),
+        );
+        let bgls = [&bind_group_layout];
+        let pipeline = build_2d_pipeline(
+            &device,
+            Pipeline2dDesc {
+                label: "2D Finishing Effect WGPU Pipeline",
+                format: output_format,
+                depth_format: None,
+                sample_count,
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                shader: &shader,
+                vertex_entry: "vs_main",
+                fragment_entry: "fs_main",
+                vertex_buffers: &[],
+                bind_group_layouts: &bgls,
+                depth_write_enabled: false,
+                depth_compare: wgpu::CompareFunction::Always,
+                blend: None,
+            },
+            cache,
+        );
+        Self {
+            device,
+            pipeline,
+            bind_group_layout,
+        }
+    }
+
+    /// The finishing pipeline.
+    #[must_use]
+    pub const fn pipeline(&self) -> &wgpu::RenderPipeline {
+        &self.pipeline
+    }
+}
+
+/// Render pipeline for the two-input displacement pass.
+///
+/// Group 0 binds the source texture (`0`/`1`), the per-pass uniform (`2`, see
+/// [`FinishingUniform2d`](crate::render::FinishingUniform2d)) and the map
+/// texture (`3`, sampled with the same sampler).  The map is another layer's
+/// finished texture.
+pub struct DisplacementEffectPipeline {
+    /// GPU device the pipeline was created on.
+    pub device: Arc<wgpu::Device>,
+    pipeline: wgpu::RenderPipeline,
+    /// Bind group 0: source + sampler + uniform + map.
+    pub bind_group_layout: wgpu::BindGroupLayout,
+}
+
+impl DisplacementEffectPipeline {
+    /// Builds the pipeline for `output_format`.
+    pub fn new(
+        device: Arc<wgpu::Device>,
+        output_format: wgpu::TextureFormat,
+        sample_count: u32,
+        cache: Option<&wgpu::PipelineCache>,
+    ) -> Self {
+        let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("2D Displacement Effect Bind Group Layout"),
+            entries: &[
+                texture_entry(0),
+                sampler_entry(1),
+                uniform_entry(2),
+                texture_entry(3),
+            ],
+        });
+        let shader = create_shader(
+            &device,
+            "2D Displacement Effect Shader",
+            include_str!("../../../../assets/shaders/effect_displacement_2d.wgsl").to_string(),
+        );
+        let bgls = [&bind_group_layout];
+        let pipeline = build_2d_pipeline(
+            &device,
+            Pipeline2dDesc {
+                label: "2D Displacement Effect WGPU Pipeline",
+                format: output_format,
+                depth_format: None,
+                sample_count,
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                shader: &shader,
+                vertex_entry: "vs_main",
+                fragment_entry: "fs_main",
+                vertex_buffers: &[],
+                bind_group_layouts: &bgls,
+                depth_write_enabled: false,
+                depth_compare: wgpu::CompareFunction::Always,
+                blend: None,
+            },
+            cache,
+        );
+        Self {
+            device,
+            pipeline,
+            bind_group_layout,
+        }
+    }
+
+    /// The displacement pipeline.
+    #[must_use]
+    pub const fn pipeline(&self) -> &wgpu::RenderPipeline {
+        &self.pipeline
+    }
+}
+
 /// Bind-group entry for a fragment-visible uniform buffer.
 pub(crate) const fn uniform_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
@@ -1202,6 +1345,32 @@ const fn texture_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
             multisampled: false,
             view_dimension: wgpu::TextureViewDimension::D2,
             sample_type: wgpu::TextureSampleType::Float { filterable: true },
+        },
+        count: None,
+    }
+}
+
+const fn texture_entry_unfilterable(binding: u32) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Texture {
+            multisampled: false,
+            view_dimension: wgpu::TextureViewDimension::D2,
+            sample_type: wgpu::TextureSampleType::Float { filterable: false },
+        },
+        count: None,
+    }
+}
+
+const fn texture_3d_entry_unfilterable(binding: u32) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Texture {
+            multisampled: false,
+            view_dimension: wgpu::TextureViewDimension::D3,
+            sample_type: wgpu::TextureSampleType::Float { filterable: false },
         },
         count: None,
     }
