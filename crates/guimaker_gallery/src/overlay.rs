@@ -128,7 +128,7 @@ fn text_command(theme: &Theme, cursor: Vec2, anchor: Rect, sentence: String) -> 
         start: 0,
         end: length,
         width: rect.width,
-        baseline: style.ascent(),
+        baseline: style.line_baseline(0),
         glyph_start: 0,
         glyph_end: 0,
     };

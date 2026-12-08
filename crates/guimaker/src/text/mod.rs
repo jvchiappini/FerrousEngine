@@ -71,6 +71,22 @@ impl TextStyle {
     pub fn descent(self) -> f32 {
         self.size * (-metrics::DESCENT / metrics::UPEM)
     }
+
+    /// Half of the leading: the space a line box has beyond the glyphs'
+    /// ascent + descent, split equally above and below (CSS inline layout).
+    /// Negative when the line height is smaller than the glyph box.
+    #[must_use]
+    pub fn half_leading(self) -> f32 {
+        (self.line_height - (self.ascent() + self.descent())) * 0.5
+    }
+
+    /// The baseline of line `index`, from the top of the text box. The glyph
+    /// box is centred in each line box, so a single-line label is vertically
+    /// centred in whatever box holds it.
+    #[must_use]
+    pub fn line_baseline(self, index: usize) -> f32 {
+        index as f32 * self.line_height + self.half_leading() + self.ascent()
+    }
 }
 
 /// One shaped character.
@@ -129,7 +145,7 @@ impl TextShape {
                 start: 0,
                 end: 0,
                 width: 0.0,
-                baseline: style.ascent(),
+                baseline: style.line_baseline(0),
                 glyph_start: 0,
                 glyph_end: 0,
             }],
@@ -379,7 +395,7 @@ impl MetricsTextSystem {
             start: 0,
             end: joined.len(),
             width: x,
-            baseline: style.ascent(),
+            baseline: style.line_baseline(0),
             glyph_start: 0,
             glyph_end: shape.glyphs.len(),
         });
@@ -415,7 +431,7 @@ fn push_line(
     glyph_start: usize,
     style: TextStyle,
 ) {
-    let baseline = shape.lines.len() as f32 * style.line_height + style.ascent();
+    let baseline = style.line_baseline(shape.lines.len());
     shape.lines.push(Line {
         start,
         end,
@@ -493,6 +509,21 @@ mod tests {
             family: FontFamily::Sans,
             tabular: false,
         }
+    }
+
+    #[test]
+    fn the_glyph_box_is_centred_in_its_line_box() {
+        // CSS inline layout: the leading is split equally above and below the
+        // glyphs, so a label is vertically centred in any box that holds it.
+        let style = style();
+        let line = MetricsTextSystem::new().shape("Hg", style, None).lines[0].clone();
+        let above = line.baseline - style.ascent();
+        let below = style.line_height - (line.baseline + style.descent());
+        assert!(
+            (above - below).abs() < 1e-3,
+            "above {above} vs below {below}"
+        );
+        assert!((style.line_baseline(1) - style.line_baseline(0) - style.line_height).abs() < 1e-3);
     }
 
     #[test]

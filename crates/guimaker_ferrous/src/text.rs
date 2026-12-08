@@ -493,7 +493,7 @@ fn shape_wrapped(
                 start: base + start,
                 end: base + end,
                 width: pen,
-                baseline: count_f32(line_index) * style.line_height + style.ascent(),
+                baseline: style.line_baseline(line_index),
                 glyph_start,
                 glyph_end: shape.glyphs.len(),
             });
