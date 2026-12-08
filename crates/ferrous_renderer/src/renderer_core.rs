@@ -1169,7 +1169,7 @@ struct View2dCommand {
 /// `FERROUS_TRACE_STARTUP`) is on; the `format!` cost is paid once per build,
 /// never per frame, so a slow shader compile is visible in the report.
 fn time_pipeline<T>(name: &str, build: impl FnOnce() -> T) -> T {
-    let start = std::time::Instant::now();
+    let start = ferrous_core::time::Instant::now();
     let value = build();
     ferrous_core::startup::mark(&format!(
         "pipeline: {name} ({:.1} ms)",
@@ -1243,7 +1243,7 @@ impl Renderer2dSlot {
     /// exactly the pipeline banks it needs (the banks themselves stay lazy).
     fn materialize(&self) -> &Renderer2d {
         self.cell.get_or_init(|| {
-            let start = std::time::Instant::now();
+            let start = ferrous_core::time::Instant::now();
             let format = self
                 .pending_output_format
                 .lock()
@@ -1513,7 +1513,7 @@ impl PipelineLayoutsSlot {
 
     fn materialize(&self) -> &PipelineLayouts {
         self.cell.get_or_init(|| {
-            let start = std::time::Instant::now();
+            let start = ferrous_core::time::Instant::now();
             let layouts = Box::new(PipelineLayouts::new(&self.device));
             ferrous_core::startup::mark(&format!(
                 "pipeline: 3D layouts ({:.1} ms)",
@@ -1602,7 +1602,7 @@ impl CameraSlot {
 
     fn materialize(&self) -> &CameraSystem {
         self.cell.get_or_init(|| {
-            let start = std::time::Instant::now();
+            let start = ferrous_core::time::Instant::now();
             let aspect =
                 f32::from_bits(self.aspect_bits.load(std::sync::atomic::Ordering::Relaxed));
             let camera = Camera {

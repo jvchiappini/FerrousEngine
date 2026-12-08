@@ -542,7 +542,7 @@ fn timed<T>(name: &str, build: impl FnOnce() -> T) -> T {
     if !ferrous_core::startup::enabled() {
         return build();
     }
-    let start = std::time::Instant::now();
+    let start = ferrous_core::time::Instant::now();
     let value = build();
     ferrous_core::startup::mark(&format!(
         "pipeline: gui/{name} ({:.1} ms)",

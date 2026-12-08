@@ -417,7 +417,7 @@ impl<T> std::ops::Deref for LazyPipeline<T> {
         let config = &self.config;
         let label = self.label;
         self.cell.get_or_init(|| {
-            let start = std::time::Instant::now();
+            let start = ferrous_core::time::Instant::now();
             let value = builder(config);
             ferrous_core::startup::mark(&format!(
                 "pipeline: {label} ({:.1} ms)",

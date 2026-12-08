@@ -16,10 +16,13 @@
 // ─── Platform-specific Instant ─────────────────────────────────────────────
 // `std::time::Instant` is not available in wasm32-unknown-unknown.
 // `web-time` provides a drop-in replacement backed by `performance.now()`.
+/// Monotonic clock that works on every target: `std` on native and
+/// `performance.now()` on wasm32, where `std::time::Instant::now()` panics.
+/// Engine crates must use this one, never `std::time::Instant`.
 #[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
+pub use std::time::Instant;
 #[cfg(target_arch = "wasm32")]
-use web_time::Instant;
+pub use web_time::Instant;
 
 /// A snapshot of timing information for the current frame.
 ///

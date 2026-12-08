@@ -90,7 +90,7 @@ pub fn present_frame(
     if outcome.presented {
         target.frames += 1;
         if target.first_frame_at.is_none() {
-            target.first_frame_at = Some(std::time::Instant::now());
+            target.first_frame_at = Some(ferrous_core::time::Instant::now());
         }
     }
     outcome
@@ -136,7 +136,7 @@ pub fn flush_frame(target: &mut PopupWindow, position: (i32, i32)) -> PresentOut
     if outcome.presented {
         target.frames += 1;
         if target.first_frame_at.is_none() {
-            target.first_frame_at = Some(std::time::Instant::now());
+            target.first_frame_at = Some(ferrous_core::time::Instant::now());
         }
     }
     outcome

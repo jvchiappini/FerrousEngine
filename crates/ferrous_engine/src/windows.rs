@@ -1180,9 +1180,9 @@ pub struct PopupWindow {
     /// swapchain popup).
     pub offscreen: Option<OffscreenTarget>,
     /// When the window was created or last reopened (pool reuse).
-    pub opened_at: std::time::Instant,
+    pub opened_at: ferrous_core::time::Instant,
     /// When the first frame after that open was presented.
-    pub first_frame_at: Option<std::time::Instant>,
+    pub first_frame_at: Option<ferrous_core::time::Instant>,
     /// Presented frames (the idle-popup evidence reads this).
     pub frames: u64,
     /// Copy the next presented frame back to CPU (evidence capture).
@@ -1806,7 +1806,7 @@ impl PopupBackend for WinitPopups {
             gui: Some(gui),
             batch: ferrous_ui_render::GuiBatch::new(),
             offscreen: None,
-            opened_at: std::time::Instant::now(),
+            opened_at: ferrous_core::time::Instant::now(),
             first_frame_at: None,
             frames: 0,
             capture_next: false,
@@ -1876,7 +1876,7 @@ impl PopupBackend for WinitPopups {
 
     fn reopened(&mut self, handle: u32) {
         if let Some(window) = self.window_mut(handle) {
-            window.opened_at = std::time::Instant::now();
+            window.opened_at = ferrous_core::time::Instant::now();
             window.first_frame_at = None;
         }
     }
