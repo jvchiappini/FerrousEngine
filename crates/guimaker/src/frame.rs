@@ -776,7 +776,7 @@ impl<Msg: Clone> Ui<Msg> {
         if resolved.hidden || resolved.opacity <= 0.0 {
             return;
         }
-        let (clip, opacity, path_hash, selected, disabled) = {
+        let (clip, opacity, path_hash, selected, disabled, interactive) = {
             let node = &self.tree.nodes[id.index()];
             (
                 resolved.clip,
@@ -784,13 +784,19 @@ impl<Msg: Clone> Ui<Msg> {
                 node.path_hash,
                 node.style.selected,
                 node.style.disabled,
+                node.interactive,
             )
         };
         let state = self.store.get(path_hash).copied().unwrap_or_default();
+        // Hover, press and focus flow down to decoration (a button's label and
+        // icon follow the button), but an interactive descendant owns its own
+        // state: hovering the empty area of a scroll view or card must not
+        // light up every button inside it.
+        let inherit = !interactive;
         let interaction = Interaction {
-            hovered: parent.hovered || state.hovered,
-            pressed: parent.pressed || state.pressed,
-            focused: parent.focused || state.focused,
+            hovered: (inherit && parent.hovered) || state.hovered,
+            pressed: (inherit && parent.pressed) || state.pressed,
+            focused: (inherit && parent.focused) || state.focused,
             selected: parent.selected || selected,
             disabled: parent.disabled || disabled,
         };
