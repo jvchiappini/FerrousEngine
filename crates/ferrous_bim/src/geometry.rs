@@ -1,6 +1,9 @@
 //! CPU-side geometry types shared by the BIM scene and renderer.
 
+use std::collections::HashMap;
+
 use bytemuck::{Pod, Zeroable};
+use glam::Vec3;
 
 /// Vertex format for BIM meshes: position + normal (24 bytes).
 #[repr(C)]
@@ -126,6 +129,58 @@ impl BimMesh {
         Self { vertices, indices }
     }
 
+    /// Extracts sharp edges (dihedral angle above `angle_threshold_deg`) as
+    /// flat endpoint pairs. Coplanar triangle diagonals are dropped, so a box
+    /// yields its 12 crisp edges instead of 18 triangle edges.
+    pub fn extract_edges(&self, angle_threshold_deg: f32) -> Vec<[f32; 3]> {
+        type PosKey = [u32; 3];
+        let threshold = angle_threshold_deg.to_radians().cos();
+        let key_of = |p: Vec3| [p.x.to_bits(), p.y.to_bits(), p.z.to_bits()];
+        let mut adjacency: HashMap<(PosKey, PosKey), (Vec3, Vec3, Vec<Vec3>)> =
+            HashMap::new();
+        for tri in self.indices.chunks_exact(3) {
+            let (i0, i1, i2) = (tri[0], tri[1], tri[2]);
+            let (Some(a), Some(b), Some(c)) = (
+                self.vertices.get(i0 as usize),
+                self.vertices.get(i1 as usize),
+                self.vertices.get(i2 as usize),
+            ) else {
+                continue;
+            };
+            let pa = Vec3::from_array(a.position);
+            let pb = Vec3::from_array(b.position);
+            let pc = Vec3::from_array(c.position);
+            let normal = (pb - pa).cross(pc - pa).normalize_or_zero();
+            for (u, v) in [(i0, i1), (i1, i2), (i2, i0)] {
+                let pu = Vec3::from_array(self.vertices[u as usize].position);
+                let pv = Vec3::from_array(self.vertices[v as usize].position);
+                let (ka, kb) = (key_of(pu), key_of(pv));
+                let key = if ka <= kb { (ka, kb) } else { (kb, ka) };
+                let (a_pos, b_pos) = if ka <= kb { (pu, pv) } else { (pv, pu) };
+                adjacency
+                    .entry(key)
+                    .or_insert_with(|| (a_pos, b_pos, Vec::new()))
+                    .2
+                    .push(normal);
+            }
+        }
+        let mut keys: Vec<(PosKey, PosKey)> = adjacency.keys().copied().collect();
+        keys.sort_unstable();
+        let mut out = Vec::new();
+        for key in keys {
+            let (a_pos, b_pos, normals) = &adjacency[&key];
+            let boundary = normals.len() == 1;
+            let sharp = normals.iter().enumerate().any(|(i, a)| {
+                normals[i + 1..].iter().any(|b| a.dot(*b) < threshold)
+            });
+            if boundary || sharp {
+                out.push(a_pos.to_array());
+                out.push(b_pos.to_array());
+            }
+        }
+        out
+    }
+
     /// Unit cube edge endpoints (12 edges × 2 vertices) for the edge pass.
     pub fn unit_box_edges() -> Vec<[f32; 3]> {
         let c = [
@@ -174,6 +229,7 @@ mod tests {
         assert_eq!(m.indices.len(), 36);
         assert_eq!(m.indices.iter().copied().max(), Some(23));
         assert_eq!(BimMesh::unit_box_edges().len(), 24);
+        assert_eq!(m.extract_edges(15.0).len(), 24);
     }
 
     #[test]

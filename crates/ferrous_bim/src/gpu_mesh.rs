@@ -7,12 +7,23 @@ use wgpu::util::DeviceExt;
 use crate::batch::MeshBatchCpu;
 use crate::geometry::{BimInstance, BimMesh, INSTANCE_SIZE};
 
-/// Uploaded mesh: one large vertex buffer + one large index buffer.
+/// One sharp edge in the GPU edge storage buffer (padded to 16 bytes each).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct BimEdge {
+    pub a: [f32; 4],
+    pub b: [f32; 4],
+}
+
+/// Uploaded mesh: vertex/index buffers plus a sharp-edge storage buffer.
 pub struct GpuMesh {
     pub vertex_buffer: wgpu::Buffer,
     pub index_buffer: wgpu::Buffer,
     pub index_count: u32,
     pub revision: u64,
+    pub edge_buffer: Option<wgpu::Buffer>,
+    pub edge_bind_group: Option<Arc<wgpu::BindGroup>>,
+    pub edge_count: u32,
 }
 
 impl GpuMesh {
@@ -21,6 +32,7 @@ impl GpuMesh {
         mesh: &BimMesh,
         revision: u64,
         label: &str,
+        edge_layout: &wgpu::BindGroupLayout,
     ) -> Option<Self> {
         if mesh.vertices.is_empty() || mesh.indices.is_empty() {
             return None;
@@ -35,16 +47,47 @@ impl GpuMesh {
             contents: bytemuck::cast_slice(&mesh.indices),
             usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
         });
+        let raw_edges = mesh.extract_edges(15.0);
+        let mut edges = Vec::with_capacity(raw_edges.len() / 2);
+        for pair in raw_edges.chunks_exact(2) {
+            edges.push(BimEdge {
+                a: [pair[0][0], pair[0][1], pair[0][2], 1.0],
+                b: [pair[1][0], pair[1][1], pair[1][2], 1.0],
+            });
+        }
+        let (edge_buffer, edge_bind_group, edge_count) = if edges.is_empty() {
+            (None, None, 0)
+        } else {
+            let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some(&format!("{label} edges")),
+                contents: bytemuck::cast_slice(&edges),
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            });
+            let bind_group = Arc::new(device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("BIM edge bind group"),
+                layout: edge_layout,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: buffer.as_entire_binding(),
+                }],
+            }));
+            (Some(buffer), Some(bind_group), edges.len() as u32)
+        };
         Some(Self {
             vertex_buffer: vb,
             index_buffer: ib,
             index_count: mesh.indices.len() as u32,
             revision,
+            edge_buffer,
+            edge_bind_group,
+            edge_count,
         })
     }
 
     pub fn gpu_bytes(&self) -> u64 {
-        self.vertex_buffer.size() + self.index_buffer.size()
+        self.vertex_buffer.size()
+            + self.index_buffer.size()
+            + self.edge_buffer.as_ref().map(|b| b.size()).unwrap_or(0)
     }
 }
 

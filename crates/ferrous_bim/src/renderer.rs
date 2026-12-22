@@ -18,6 +18,8 @@ pub struct BimFrameStats {
     /// Instance bytes written to the GPU while syncing this frame.
     pub upload_bytes: u64,
     pub upload_ranges: u32,
+    /// Draw calls issued by the edge pass (one per mesh batch).
+    pub edge_draw_calls: u32,
     /// Resident GPU bytes owned by the renderer (buffers + targets).
     pub gpu_bytes: u64,
 }
@@ -32,7 +34,10 @@ pub struct BimRenderer {
     camera_buffer: wgpu::Buffer,
     camera_bind_group: wgpu::BindGroup,
     instance_layout: wgpu::BindGroupLayout,
+    edge_layout: wgpu::BindGroupLayout,
     pipeline: wgpu::RenderPipeline,
+    edge_pipeline: wgpu::RenderPipeline,
+    edge_width_px: f32,
     depth_texture: wgpu::Texture,
     depth_view: wgpu::TextureView,
     lighting: BimLighting,
@@ -76,6 +81,19 @@ impl BimRenderer {
                 count: None,
             }],
         });
+        let edge_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("BIM edge layout"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Storage { read_only: true },
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
         let initial = CameraUniform::from_camera(
             &Camera::new(),
             width,
@@ -98,6 +116,13 @@ impl BimRenderer {
             }],
         });
         let pipeline = build_pipeline(&device, &camera_layout, &instance_layout, format);
+        let edge_pipeline = build_edge_pipeline(
+            &device,
+            &camera_layout,
+            &instance_layout,
+            &edge_layout,
+            format,
+        );
         let (depth_texture, depth_view) = create_depth(&device, width, height);
         Self {
             device,
@@ -108,7 +133,10 @@ impl BimRenderer {
             camera_buffer,
             camera_bind_group,
             instance_layout,
+            edge_layout,
             pipeline,
+            edge_pipeline,
+            edge_width_px: 1.5,
             depth_texture,
             depth_view,
             lighting: BimLighting::default(),
@@ -137,6 +165,15 @@ impl BimRenderer {
 
     pub fn lighting(&self) -> BimLighting {
         self.lighting
+    }
+
+    /// Sets the edge thickness in pixels (constant on screen at every depth).
+    pub fn set_edge_width_px(&mut self, width_px: f32) {
+        self.edge_width_px = width_px.max(0.5);
+    }
+
+    pub fn edge_width_px(&self) -> f32 {
+        self.edge_width_px
     }
 
     /// Resizes the depth target to match a new viewport.
@@ -174,6 +211,7 @@ impl BimRenderer {
                     &entry.mesh,
                     entry.revision,
                     &format!("BIM mesh {id}"),
+                    &self.edge_layout,
                 );
                 self.uploaded_revisions[id] = entry.revision;
             }
@@ -191,8 +229,9 @@ impl BimRenderer {
     }
 
     fn write_camera(&self, camera: &Camera) {
-        let uniform =
+        let mut uniform =
             CameraUniform::from_camera(camera, self.width, self.height, &self.lighting);
+        uniform.params[2] = self.edge_width_px;
         self.queue
             .write_buffer(&self.camera_buffer, 0, bytemuck::bytes_of(&uniform));
     }
@@ -255,10 +294,85 @@ impl BimRenderer {
                 stats.instances_drawn += batch.count;
                 stats.triangles += (mesh.index_count / 3) as u64 * batch.count as u64;
             }
+            // Crisp constant-pixel-width edges over the lit meshes.
+            pass.set_pipeline(&self.edge_pipeline);
+            pass.set_bind_group(0, &self.camera_bind_group, &[]);
+            for (id, batch) in self.gpu_batches.iter().enumerate() {
+                if batch.count == 0 {
+                    continue;
+                }
+                let Some(mesh) = self.gpu_meshes.get(id).and_then(|m| m.as_ref()) else {
+                    continue;
+                };
+                let Some(edge_bg) = mesh.edge_bind_group.as_ref() else {
+                    continue;
+                };
+                let Some(batch_bg) = batch.bind_group.as_ref() else {
+                    continue;
+                };
+                pass.set_bind_group(1, batch_bg.as_ref(), &[]);
+                pass.set_bind_group(2, edge_bg.as_ref(), &[]);
+                pass.draw(0..mesh.edge_count * 6, 0..batch.count);
+                stats.edge_draw_calls += 1;
+            }
         }
         stats.gpu_bytes = self.gpu_bytes();
         stats
     }
+}
+
+fn build_edge_pipeline(
+    device: &wgpu::Device,
+    camera_layout: &wgpu::BindGroupLayout,
+    instance_layout: &wgpu::BindGroupLayout,
+    edge_layout: &wgpu::BindGroupLayout,
+    format: wgpu::TextureFormat,
+) -> wgpu::RenderPipeline {
+    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("BIM edge shader"),
+        source: wgpu::ShaderSource::Wgsl(include_str!("shaders/bim_edges.wgsl").into()),
+    });
+    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("BIM edge pipeline layout"),
+        bind_group_layouts: &[camera_layout, instance_layout, edge_layout],
+        push_constant_ranges: &[],
+    });
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("BIM edge pipeline"),
+        layout: Some(&layout),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vs_main"),
+            buffers: &[],
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("fs_main"),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+        }),
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleList,
+            front_face: wgpu::FrontFace::Ccw,
+            cull_mode: None,
+            ..Default::default()
+        },
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: wgpu::TextureFormat::Depth32Float,
+            depth_write_enabled: false,
+            depth_compare: wgpu::CompareFunction::LessEqual,
+            stencil: wgpu::StencilState::default(),
+            bias: wgpu::DepthBiasState::default(),
+        }),
+        multisample: wgpu::MultisampleState::default(),
+        multiview: None,
+        cache: None,
+    })
 }
 
 fn create_depth(
