@@ -6,6 +6,7 @@ use std::io::BufWriter;
 use ferrous_bim::headless::BimHarness;
 use ferrous_bim::scene::{BimMaterial, BimScene};
 use ferrous_bim::test_scene::box_scene;
+use ferrous_bim::clip::ClipPlane;
 use ferrous_bim::transform::LocalOrigin;
 use ferrous_core::scene::Camera;
 use glam::Vec3;
@@ -27,10 +28,23 @@ fn write_png(path: &str, width: u32, height: u32, pixels: &[u8]) -> Result<(), S
 }
 
 fn main() {
-    let out = std::env::args()
-        .nth(1)
+    let args: Vec<String> = std::env::args().collect();
+    let out = args
+        .get(1)
+        .cloned()
         .unwrap_or_else(|| "tmp/bim-3d/step2_meshes.png".to_string());
+    let clip_mode = args.get(2).map(String::as_str).unwrap_or("");
     let mut harness = BimHarness::new(WIDTH, HEIGHT).expect("headless GPU");
+    if clip_mode == "single" {
+        harness
+            .renderer
+            .set_clip_planes(&[ClipPlane::new(Vec3::new(1.0, 0.0, 0.0), Vec3::new(1.0, 0.0, 0.0))]);
+    } else if clip_mode == "double" {
+        harness.renderer.set_clip_planes(&[
+            ClipPlane::new(Vec3::new(1.0, 0.0, 0.0), Vec3::new(1.0, 0.0, 0.0)),
+            ClipPlane::new(Vec3::new(0.0, 0.0, 1.0), Vec3::new(0.0, 0.0, 1.0)),
+        ]);
+    }
     let mut scene = BimScene::new(LocalOrigin::default());
     let colors: [[f32; 4]; 4] = [
         [0.72, 0.70, 0.66, 1.0],
@@ -74,8 +88,13 @@ fn main() {
         )
         .unwrap();
     let mut camera = Camera::new();
-    camera.eye = Vec3::new(span * 0.75, span * 0.8, span * 1.05);
-    camera.target = Vec3::new(0.0, 2.0, 0.0);
+    if clip_mode.is_empty() {
+        camera.eye = Vec3::new(span * 0.75, span * 0.8, span * 1.05);
+        camera.target = Vec3::new(0.0, 2.0, 0.0);
+    } else {
+        camera.target = Vec3::new(-span * 0.20, 1.5, -span * 0.20);
+        camera.eye = camera.target + Vec3::new(span * 0.52, span * 0.50, span * 0.70);
+    }
     camera.set_fov_degrees(45.0);
     camera.set_near_far(0.5, span * 8.0 + 100.0);
     if let ferrous_core::scene::camera::Projection::Perspective { aspect_ratio, .. } =
@@ -88,8 +107,10 @@ fn main() {
     harness.read_pixels_into(&mut pixels).expect("readback");
     write_png(&out, WIDTH, HEIGHT, &pixels).expect("write png");
     println!(
-        "captured {out}: draw_calls={} instances={} triangles={} gpu_bytes={} adapter={}",
+        "captured {out}: draw_calls={} edge_draws={} cap_passes={} instances={} triangles={} gpu_bytes={} adapter={}",
         stats.draw_calls,
+        stats.edge_draw_calls,
+        stats.cap_passes,
         stats.instances_drawn,
         stats.triangles,
         stats.gpu_bytes,

@@ -4,6 +4,8 @@ use ferrous_core::scene::camera::Projection;
 use ferrous_core::scene::Camera;
 use glam::Mat4;
 
+use crate::clip::MAX_CLIP_PLANES;
+
 /// Convert OpenGL `[-1, 1]` depth to WebGPU `[0, 1]`.
 #[rustfmt::skip]
 pub const OPENGL_TO_WGPU: Mat4 = Mat4::from_cols(
@@ -42,11 +44,13 @@ impl Default for BimLighting {
 #[derive(Copy, Clone, Debug, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct CameraUniform {
     pub view_proj: [[f32; 4]; 4],
+    pub inv_view_proj: [[f32; 4]; 4],
     pub eye: [f32; 4],
     pub light_dir: [f32; 4],
     pub light_color: [f32; 4],
     pub ambient: [f32; 4],
     pub params: [f32; 4],
+    pub clip_planes: [[f32; 4]; MAX_CLIP_PLANES],
 }
 
 impl CameraUniform {
@@ -74,6 +78,7 @@ impl CameraUniform {
         let to_light = glam::Vec3::from_array(lighting.to_light).normalize_or_zero();
         Self {
             view_proj: view_proj.to_cols_array_2d(),
+            inv_view_proj: view_proj.inverse().to_cols_array_2d(),
             eye: [camera.eye.x, camera.eye.y, camera.eye.z, 1.0],
             light_dir: [to_light.x, to_light.y, to_light.z, 0.0],
             light_color: [
@@ -89,6 +94,7 @@ impl CameraUniform {
                 lighting.ambient_intensity,
             ],
             params: [width as f32, height as f32, 0.0, 0.0],
+            clip_planes: [[0.0; 4]; MAX_CLIP_PLANES],
         }
     }
 }

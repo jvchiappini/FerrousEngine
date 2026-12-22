@@ -3,11 +3,13 @@
 
 struct Camera {
     view_proj: mat4x4<f32>,
+    inv_view_proj: mat4x4<f32>,
     eye: vec4<f32>,
     light_dir: vec4<f32>,
     light_color: vec4<f32>,
     ambient: vec4<f32>,
     params: vec4<f32>,
+    clip_planes: array<vec4<f32>, 8>,
 };
 @group(0) @binding(0) var<uniform> camera: Camera;
 
@@ -71,6 +73,16 @@ fn aces(x: vec3<f32>) -> vec3<f32> {
 
 @fragment
 fn fs_main(input: VsOut) -> @location(0) vec4<f32> {
+    let clip_count = u32(camera.params.w);
+    for (var i: u32 = 0u; i < 8u; i = i + 1u) {
+        if (i >= clip_count) {
+            break;
+        }
+        let plane = camera.clip_planes[i];
+        if (dot(plane.xyz, input.world_pos) - plane.w > 0.0) {
+            discard;
+        }
+    }
     let n = normalize(input.world_normal);
     let l = normalize(camera.light_dir.xyz);
     let v = normalize(camera.eye.xyz - input.world_pos);

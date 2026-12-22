@@ -16,8 +16,11 @@
 
 pub mod batch;
 pub mod camera;
+pub mod clip;
 pub mod geometry;
+pub mod gpu_helpers;
 pub mod gpu_mesh;
+pub mod pipelines;
 pub mod renderer;
 pub mod scene;
 pub mod test_scene;
@@ -28,6 +31,7 @@ pub mod uniforms;
 pub mod headless;
 
 pub use camera::{BimCamera, ProjectionMode, StandardView};
+pub use clip::{ClipPlane, MAX_CLIP_PLANES};
 pub use geometry::{BimInstance, BimMesh, BimVertex};
 pub use renderer::{BimFrameStats, BimRenderer};
 pub use scene::{BimElement, BimError, BimMaterial, BimScene};

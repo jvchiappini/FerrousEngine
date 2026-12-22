@@ -5,11 +5,13 @@
 
 struct Camera {
     view_proj: mat4x4<f32>,
+    inv_view_proj: mat4x4<f32>,
     eye: vec4<f32>,
     light_dir: vec4<f32>,
     light_color: vec4<f32>,
     ambient: vec4<f32>,
     params: vec4<f32>,
+    clip_planes: array<vec4<f32>, 8>,
 };
 @group(0) @binding(0) var<uniform> camera: Camera;
 
@@ -54,10 +56,28 @@ fn vs_main(
         return hidden(inst.color);
     }
     let edge = edges[edge_index];
-    let world_a = inst.model * vec4<f32>(edge.a.xyz, 1.0);
-    let world_b = inst.model * vec4<f32>(edge.b.xyz, 1.0);
-    var clip_a = camera.view_proj * world_a;
-    var clip_b = camera.view_proj * world_b;
+    var world_a = (inst.model * vec4<f32>(edge.a.xyz, 1.0)).xyz;
+    var world_b = (inst.model * vec4<f32>(edge.b.xyz, 1.0)).xyz;
+    let clip_count = u32(camera.params.w);
+    for (var i: u32 = 0u; i < 8u; i = i + 1u) {
+        if (i >= clip_count) {
+            break;
+        }
+        let plane = camera.clip_planes[i];
+        let da = dot(plane.xyz, world_a) - plane.w;
+        let db = dot(plane.xyz, world_b) - plane.w;
+        if (da > 0.0 && db > 0.0) {
+            return hidden(inst.color);
+        } else if (da > 0.0) {
+            let t = da / (da - db);
+            world_a = mix(world_a, world_b, t);
+        } else if (db > 0.0) {
+            let t = db / (db - da);
+            world_b = mix(world_b, world_a, t);
+        }
+    }
+    var clip_a = camera.view_proj * vec4<f32>(world_a, 1.0);
+    var clip_b = camera.view_proj * vec4<f32>(world_b, 1.0);
     let eps = 0.001;
     if (clip_a.w < eps && clip_b.w < eps) {
         return hidden(inst.color);
