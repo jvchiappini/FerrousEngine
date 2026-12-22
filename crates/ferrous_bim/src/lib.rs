@@ -14,7 +14,21 @@
 //! 6. 3D id buffer with non-blocking readback and hover/selection highlight
 //! 7. on-demand rendering (shadows included)
 
+pub mod batch;
+pub mod geometry;
+pub mod gpu_mesh;
+pub mod renderer;
+pub mod scene;
 pub mod test_scene;
+pub mod transform;
+pub mod uniforms;
 
-/// Number of boxes and materials used by the baseline benchmark.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod headless;
+
+pub use geometry::{BimInstance, BimMesh, BimVertex};
+pub use renderer::{BimFrameStats, BimRenderer};
+pub use scene::{BimElement, BimError, BimMaterial, BimScene};
 pub use test_scene::{box_scene, TestBox};
+pub use transform::LocalOrigin;
+pub use uniforms::BimLighting;
