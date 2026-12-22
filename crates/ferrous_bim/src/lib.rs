@@ -15,6 +15,7 @@
 //! 7. on-demand rendering (shadows included)
 
 pub mod batch;
+pub mod camera;
 pub mod geometry;
 pub mod gpu_mesh;
 pub mod renderer;
@@ -26,6 +27,7 @@ pub mod uniforms;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod headless;
 
+pub use camera::{BimCamera, ProjectionMode, StandardView};
 pub use geometry::{BimInstance, BimMesh, BimVertex};
 pub use renderer::{BimFrameStats, BimRenderer};
 pub use scene::{BimElement, BimError, BimMaterial, BimScene};
