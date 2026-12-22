@@ -570,17 +570,25 @@ impl<Msg: Clone> RouteContext<'_, Msg> {
             return false;
         };
         let path = node.path_hash;
-        if self.input.scroll_target != Some(path) {
-            self.input.scroll_target = Some(path);
-            self.input.scroll.stop();
-            self.input.scroll.set_offset(self.store.scroll(path));
-        }
         let rect = self.layout.rect(id);
         let content = self.layout.content_size(id);
-        self.input.scroll.set_bounds(
-            Vec2::new(rect.width, rect.height),
-            Vec2::new(content.width, content.height),
-        );
+        let viewport = Vec2::new(rect.width, rect.height);
+        let content = Vec2::new(content.width, content.height);
+        if self.input.scroll_target == Some(path) {
+            self.input.scroll.set_bounds(viewport, content);
+        } else {
+            // Leave the previous container at rest, not stretched.
+            if let Some(previous) = self.input.scroll_target {
+                if self.input.scroll.pull() != Vec2::ZERO {
+                    self.store.set_scroll(previous, self.input.scroll.rest());
+                }
+            }
+            self.input.scroll_target = Some(path);
+            self.input.scroll.settle();
+            self.input.scroll.stop();
+            self.input.scroll.set_bounds(viewport, content);
+            self.input.scroll.set_offset(self.store.scroll(path));
+        }
         let delta = Vec2::new(
             if matches!(axes, ScrollAxes::Horizontal | ScrollAxes::Both) {
                 delta.x

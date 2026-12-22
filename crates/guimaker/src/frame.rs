@@ -141,6 +141,7 @@ impl<Msg: Clone> Ui<Msg> {
     pub fn new(theme: Theme) -> Self {
         let mut input = InputState::new();
         input.scroll.set_smooth(!theme.prefers_reduced_motion);
+        input.scroll.set_elastic(!theme.prefers_reduced_motion);
         Self {
             theme,
             viewport: Size::ZERO,
@@ -183,6 +184,7 @@ impl<Msg: Clone> Ui<Msg> {
     pub fn set_theme(&mut self, theme: Theme) {
         if theme.prefers_reduced_motion != self.theme.prefers_reduced_motion {
             self.input.scroll.set_smooth(!theme.prefers_reduced_motion);
+            self.input.scroll.set_elastic(!theme.prefers_reduced_motion);
         }
         self.theme = theme;
         self.view_hash = 0;

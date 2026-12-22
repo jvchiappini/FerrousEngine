@@ -16,6 +16,20 @@
 )] // reason: row, column and pixel values are bounded UI quantities
 use glam::Vec2;
 
+/// Angular frequency of the edge spring, per second: a pull peaks after
+/// `1 / SPRING_RATE` and is home again in about a third of a second.
+const SPRING_RATE: f32 = 13.0;
+/// Damping ratio. Just under critical: it lands softly, without ringing.
+const SPRING_DAMPING: f32 = 0.86;
+/// The furthest the content stretches past its end, in logical pixels.
+const MAX_PULL: f32 = 34.0;
+/// Pixels per second of pull given by each pixel scrolled past the end.
+const PULL_GAIN: f32 = 11.0;
+/// How close to the end the content must be for the spring to take over.
+const PULL_REACH: f32 = 20.0;
+/// Longest step the spring integrates at once, seconds.
+const SPRING_STEP: f32 = 1.0 / 120.0;
+
 /// How a wheel delta is expressed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScrollKind {
@@ -35,6 +49,12 @@ pub struct ScrollController {
     line_height: f32,
     friction: f32,
     smooth: bool,
+    elastic: bool,
+    /// How far the content is stretched past an end, and how fast it moves.
+    pull: Vec2,
+    pull_velocity: Vec2,
+    /// Travel past the end still to be handed to the spring.
+    pending: Vec2,
 }
 
 impl Default for ScrollController {
@@ -47,6 +67,10 @@ impl Default for ScrollController {
             line_height: 32.0,
             friction: 6.0,
             smooth: false,
+            elastic: false,
+            pull: Vec2::ZERO,
+            pull_velocity: Vec2::ZERO,
+            pending: Vec2::ZERO,
         }
     }
 }
@@ -85,6 +109,40 @@ impl ScrollController {
         self.smooth
     }
 
+    /// Makes the ends elastic: scrolling past one stretches the content a
+    /// little and a damped spring brings it back. Needs smooth scrolling.
+    pub fn set_elastic(&mut self, elastic: bool) {
+        self.elastic = elastic;
+        if !elastic {
+            self.settle();
+        }
+    }
+
+    /// Whether the ends are elastic.
+    #[must_use]
+    pub fn elastic(&self) -> bool {
+        self.elastic
+    }
+
+    /// How far the content is stretched past an end right now.
+    #[must_use]
+    pub fn pull(&self) -> Vec2 {
+        self.pull
+    }
+
+    /// The offset without the stretch: always inside the bounds.
+    #[must_use]
+    pub fn rest(&self) -> Vec2 {
+        self.offset
+    }
+
+    /// Drops the stretch at once. Store [`Self::offset`] again afterwards.
+    pub fn settle(&mut self) {
+        self.pull = Vec2::ZERO;
+        self.pull_velocity = Vec2::ZERO;
+        self.pending = Vec2::ZERO;
+    }
+
     /// The offset the smooth easing is heading toward.
     ///
     /// It always equals [`Self::offset`] when smooth scrolling is disabled.
@@ -93,10 +151,10 @@ impl ScrollController {
         self.target
     }
 
-    /// The current offset.
+    /// The offset to draw with, stretch included.
     #[must_use]
     pub fn offset(&self) -> Vec2 {
-        self.offset
+        self.offset + self.pull
     }
 
     /// The current velocity in logical pixels per second.
@@ -115,7 +173,12 @@ impl ScrollController {
     #[must_use]
     pub fn is_moving(&self) -> bool {
         self.velocity.length_squared() > 0.0
+            || self.springing()
             || (self.smooth && (self.target - self.offset).length_squared() > 0.0625)
+    }
+
+    fn springing(&self) -> bool {
+        self.pull != Vec2::ZERO || self.pull_velocity != Vec2::ZERO || self.pending != Vec2::ZERO
     }
 
     /// Sets the offset, clamped to the bounds; returns whether it changed.
@@ -167,9 +230,17 @@ impl ScrollController {
             return false;
         }
         if self.smooth {
-            let next = clamp(self.target - scaled, self.max);
-            let moved = next != self.target;
+            let wanted = self.target - scaled;
+            let next = clamp(wanted, self.max);
+            let mut moved = next != self.target;
             self.target = next;
+            if self.elastic {
+                let limit = Vec2::splat(MAX_PULL * 4.0);
+                let excess = wanted - next;
+                // Turning back forgets what was still pushing the other way.
+                self.pending = (keep_direction(self.pending, -scaled) + excess).clamp(-limit, limit);
+                moved |= excess != Vec2::ZERO;
+            }
             if kind == ScrollKind::Pixel {
                 self.velocity = -scaled * 60.0;
             }
@@ -198,7 +269,8 @@ impl ScrollController {
             return false;
         }
         if self.smooth {
-            return self.advance_smooth(dt_s);
+            let eased = self.advance_smooth(dt_s);
+            return self.advance_spring(dt_s) || eased;
         }
         if !self.is_moving() {
             return false;
@@ -253,6 +325,34 @@ impl ScrollController {
         self.offset != before
     }
 
+    /// Moves the stretch: a push past the end becomes speed, never a jump, and
+    /// the spring takes it home.
+    fn advance_spring(&mut self, dt_s: f32) -> bool {
+        if !self.springing() {
+            return false;
+        }
+        let gap = (self.target - self.offset).abs();
+        self.pull_velocity.x += push(&mut self.pending.x, self.pull.x, gap.x);
+        self.pull_velocity.y += push(&mut self.pending.y, self.pull.y, gap.y);
+        let mut left = dt_s.min(0.1);
+        while left > 0.0 {
+            let step = left.min(SPRING_STEP);
+            let force = self.pull * SPRING_RATE * SPRING_RATE
+                + self.pull_velocity * 2.0 * SPRING_DAMPING * SPRING_RATE;
+            self.pull_velocity -= force * step;
+            self.pull += self.pull_velocity * step;
+            left -= step;
+        }
+        self.pull = self.pull.clamp(Vec2::splat(-MAX_PULL), Vec2::splat(MAX_PULL));
+        if self.pending == Vec2::ZERO
+            && self.pull.length_squared() < 0.04
+            && self.pull_velocity.length_squared() < 16.0
+        {
+            self.settle();
+        }
+        true
+    }
+
     /// Scrolls so the vertical range `y0..y1` is visible.
     pub fn ensure_visible(&mut self, y0: f32, y1: f32, viewport_height: f32) -> bool {
         if y0 < self.offset.y {
@@ -286,6 +386,31 @@ impl ScrollController {
         self.velocity = Vec2::ZERO;
         self.target = self.offset;
     }
+}
+
+/// Speed a pending push gives the spring once the content is at its end. The
+/// more it is stretched already, the harder it gets.
+fn push(pending: &mut f32, pull: f32, gap: f32) -> f32 {
+    if *pending == 0.0 || gap > PULL_REACH {
+        return 0.0;
+    }
+    let give = if pull * *pending > 0.0 {
+        1.0 - (pull.abs() / MAX_PULL).min(1.0)
+    } else {
+        1.0
+    };
+    // One wheel notch asks for about a quarter of the stretch; a hard fling
+    // reaches the limit but does not go through it.
+    let strongest = MAX_PULL * SPRING_RATE * 2.2;
+    let speed = (*pending * PULL_GAIN).clamp(-strongest, strongest) * give;
+    *pending = 0.0;
+    speed
+}
+
+/// `value` where it points the same way as `direction`, zero elsewhere.
+fn keep_direction(value: Vec2, direction: Vec2) -> Vec2 {
+    let keep = |v: f32, d: f32| if v * d < 0.0 { 0.0 } else { v };
+    Vec2::new(keep(value.x, direction.x), keep(value.y, direction.y))
 }
 
 fn clamp(value: Vec2, max: Vec2) -> Vec2 {
@@ -374,6 +499,71 @@ mod tests {
         assert!(steps > 1, "converged in {steps} steps");
         assert_eq!(controller.offset().y, 32.0);
         assert!(!controller.is_moving());
+    }
+
+    fn elastic(content: f32) -> ScrollController {
+        let mut c = ScrollController::new();
+        c.set_bounds(Vec2::new(100.0, 100.0), Vec2::new(100.0, content));
+        c.set_smooth(true);
+        c.set_elastic(true);
+        c
+    }
+
+    /// Offsets of every frame until it rests.
+    fn play(c: &mut ScrollController) -> Vec<f32> {
+        let mut path = vec![c.offset().y];
+        while c.is_moving() {
+            c.advance(1.0 / 60.0);
+            path.push(c.offset().y);
+            assert!(path.len() < 120, "never settles");
+        }
+        path
+    }
+
+    #[test]
+    fn an_elastic_end_stretches_without_a_jump_and_comes_home() {
+        for content in [100.0, 1100.0] {
+            let mut c = elastic(content);
+            let end = content - 100.0;
+            c.set_offset(Vec2::new(0.0, end));
+            assert!(c.wheel(Vec2::new(0.0, -1.0), ScrollKind::Line, false));
+            let path = play(&mut c);
+            let peak = path.iter().copied().fold(0.0, f32::max) - end;
+            assert!((5.0..14.0).contains(&peak), "one notch stretched {peak}");
+            for pair in path.windows(2) {
+                assert!((pair[1] - pair[0]).abs() < 7.0, "jumped {pair:?}");
+            }
+            let undershoot = end - path.iter().copied().fold(f32::MAX, f32::min);
+            assert!(undershoot < 1.0, "rings by {undershoot}");
+            assert_eq!(c.offset().y, end);
+            assert!(path.len() < 45, "{} frames", path.len());
+        }
+    }
+
+    #[test]
+    fn a_hard_fling_never_passes_the_stretch_limit() {
+        let mut c = elastic(1100.0);
+        let mut peak = 0.0_f32;
+        for _ in 0..200 {
+            c.wheel(Vec2::new(0.0, -5.0), ScrollKind::Line, false);
+            c.advance(1.0 / 60.0);
+            peak = peak.max(c.offset().y);
+            assert!(c.rest().y <= 1000.0);
+        }
+        assert!(peak > 1010.0 && peak <= 1000.0 + super::MAX_PULL, "{peak}");
+        play(&mut c);
+        assert_eq!(c.offset().y, 1000.0);
+    }
+
+    #[test]
+    fn stopping_lets_the_stretch_finish() {
+        let mut c = elastic(100.0);
+        c.wheel(Vec2::new(0.0, 2.0), ScrollKind::Line, false);
+        c.advance(0.05);
+        assert!(c.offset().y < 0.0);
+        c.stop();
+        play(&mut c);
+        assert_eq!(c.offset().y, 0.0);
     }
 
     #[test]
