@@ -105,9 +105,41 @@ fn measure(count: usize) -> String {
     let update_start = Instant::now();
     let update = harness.render(&mut scene, &camera);
     let update_ms = update_start.elapsed().as_secs_f64() * 1000.0;
+
+    let no_change_start = Instant::now();
+    let mut no_change_redraws = 0u32;
+    for _ in 0..MEASURED_FRAMES {
+        if harness.render_if_dirty(&mut scene, &camera).is_some() {
+            no_change_redraws += 1;
+        }
+    }
+    let no_change_ms =
+        no_change_start.elapsed().as_secs_f64() * 1000.0 / MEASURED_FRAMES as f64;
+
+    let mut moved = camera.clone();
+    moved.eye += Vec3::new(1.0, 0.0, 0.0);
+    let camera_only = harness
+        .render_if_dirty(&mut scene, &moved)
+        .expect("camera move redraws");
+    assert!(scene.set_element_transform(
+        43,
+        [8.0, 2.0, -4.0],
+        Vec3::new(1.0, 2.0, 1.0),
+        Quat::IDENTITY,
+    ));
+    let scene_change = harness
+        .render_if_dirty(&mut scene, &moved)
+        .expect("scene change redraws");
+    let after_change = harness.render_if_dirty(&mut scene, &moved).is_some();
     format!(
-        "{{\"path\":\"bim\",\"boxes\":{count},\"materials\":4,\"adapter\":\"{adapter}\",\"width\":{WIDTH},\"height\":{HEIGHT},\"cpu_ms_median\":{median:.3},\"cpu_ms_mean\":{mean:.3},\"draw_calls\":{draw_calls},\"triangles\":{triangles},\"first_frame_upload_bytes\":{first_upload},\"steady_state_upload_bytes\":{steady_upload},\"single_element_update_bytes\":{},\"single_element_update_ranges\":{},\"single_element_update_ms\":{update_ms:.3},\"gpu_bytes\":{gpu_bytes}}}",
-        update.upload_bytes, update.upload_ranges
+        "{{\"path\":\"bim\",\"boxes\":{count},\"materials\":4,\"adapter\":\"{adapter}\",\"width\":{WIDTH},\"height\":{HEIGHT},\"cpu_ms_median\":{median:.3},\"cpu_ms_mean\":{mean:.3},\"draw_calls\":{draw_calls},\"triangles\":{triangles},\"first_frame_upload_bytes\":{first_upload},\"steady_state_upload_bytes\":{steady_upload},\"single_element_update_bytes\":{},\"single_element_update_ranges\":{},\"single_element_update_ms\":{update_ms:.3},\"no_change_redraws\":{no_change_redraws},\"no_change_ms\":{no_change_ms:.4},\"camera_only_shadow_rendered\":{},\"camera_only_color_rendered\":{},\"scene_change_shadow_rendered\":{},\"scene_change_color_rendered\":{},\"scene_change_upload_bytes\":{},\"after_change_redraw\":{after_change},\"gpu_bytes\":{gpu_bytes}}}",
+        update.upload_bytes,
+        update.upload_ranges,
+        camera_only.shadow_rendered,
+        camera_only.color_rendered,
+        scene_change.shadow_rendered,
+        scene_change.color_rendered,
+        scene_change.upload_bytes
     )
 }
 

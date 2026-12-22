@@ -93,11 +93,11 @@ impl IdReadback {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         id_texture: &wgpu::Texture,
-        x: u32,
-        y: u32,
-        width: u32,
-        height: u32,
+        pixel: [u32; 2],
+        size: [u32; 2],
     ) -> Result<(), PickError> {
+        let [x, y] = pixel;
+        let [width, height] = size;
         if x >= width || y >= height {
             return Err(PickError::OutOfBounds {
                 x,
@@ -159,9 +159,7 @@ impl IdReadback {
     /// pending, or `Some(Ok(pick))` / `Some(Err(_))` once it completes.
     pub fn poll(&mut self, device: &wgpu::Device) -> Option<Result<u32, PickError>> {
         let _ = device.poll(wgpu::Maintain::Poll);
-        let Some(front) = self.pending.first() else {
-            return None;
-        };
+        let front = self.pending.first()?;
         match front.rx.try_recv() {
             Ok(Ok(())) => {
                 let pending = self.pending.remove(0);

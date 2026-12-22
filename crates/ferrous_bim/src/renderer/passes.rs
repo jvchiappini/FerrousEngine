@@ -24,6 +24,7 @@ impl BimRenderer {
         });
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.camera_bind_group, &[]);
+        pass.set_bind_group(2, &self.shadow_bind_group, &[]);
         for (id, batch) in self.gpu_batches.iter().enumerate() {
             if let Some((mesh, bind_group)) = self.drawable(id, batch) {
                 pass.set_bind_group(1, bind_group, &[]);
@@ -102,6 +103,7 @@ impl BimRenderer {
             });
             pass.set_pipeline(&self.cap_stencil_pipeline);
             pass.set_bind_group(0, &self.camera_bind_group, &[]);
+            pass.set_bind_group(2, &self.shadow_bind_group, &[]);
             for (id, batch) in self.gpu_batches.iter().enumerate() {
                 if let Some((mesh, bind_group)) = self.drawable(id, batch) {
                     pass.set_bind_group(1, bind_group, &[]);
@@ -166,7 +168,7 @@ impl BimRenderer {
         }
     }
 
-    fn drawable<'a>(
+    pub(crate) fn drawable<'a>(
         &'a self,
         id: usize,
         batch: &'a GpuBatch,

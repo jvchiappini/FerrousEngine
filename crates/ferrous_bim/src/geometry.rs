@@ -46,28 +46,16 @@ impl BimMesh {
     /// Unit cube spanning `[-1, 1]^3` with 24 vertices and 36 CCW indices.
     /// Element scale carries the half extents, so every box shares this mesh.
     pub fn unit_box() -> Self {
-        let face = |n: [f32; 3], corners: [[f32; 3]; 4]| {
-            [
-                BimVertex {
-                    position: corners[0],
-                    normal: n,
-                },
-                BimVertex {
-                    position: corners[1],
-                    normal: n,
-                },
-                BimVertex {
-                    position: corners[2],
-                    normal: n,
-                },
-                BimVertex {
-                    position: corners[3],
-                    normal: n,
-                },
-            ]
-        };
         let mut vertices = Vec::with_capacity(24);
-        vertices.extend(face(
+        let mut add_face = |n: [f32; 3], c: [[f32; 3]; 4]| {
+            for position in c {
+                vertices.push(BimVertex {
+                    position,
+                    normal: n,
+                });
+            }
+        };
+        add_face(
             [0.0, 0.0, 1.0],
             [
                 [-1.0, -1.0, 1.0],
@@ -75,8 +63,8 @@ impl BimMesh {
                 [1.0, 1.0, 1.0],
                 [-1.0, 1.0, 1.0],
             ],
-        ));
-        vertices.extend(face(
+        );
+        add_face(
             [0.0, 0.0, -1.0],
             [
                 [1.0, -1.0, -1.0],
@@ -84,8 +72,8 @@ impl BimMesh {
                 [-1.0, 1.0, -1.0],
                 [1.0, 1.0, -1.0],
             ],
-        ));
-        vertices.extend(face(
+        );
+        add_face(
             [-1.0, 0.0, 0.0],
             [
                 [-1.0, -1.0, -1.0],
@@ -93,8 +81,8 @@ impl BimMesh {
                 [-1.0, 1.0, 1.0],
                 [-1.0, 1.0, -1.0],
             ],
-        ));
-        vertices.extend(face(
+        );
+        add_face(
             [1.0, 0.0, 0.0],
             [
                 [1.0, -1.0, 1.0],
@@ -102,8 +90,8 @@ impl BimMesh {
                 [1.0, 1.0, -1.0],
                 [1.0, 1.0, 1.0],
             ],
-        ));
-        vertices.extend(face(
+        );
+        add_face(
             [0.0, 1.0, 0.0],
             [
                 [-1.0, 1.0, 1.0],
@@ -111,8 +99,8 @@ impl BimMesh {
                 [1.0, 1.0, -1.0],
                 [-1.0, 1.0, -1.0],
             ],
-        ));
-        vertices.extend(face(
+        );
+        add_face(
             [0.0, -1.0, 0.0],
             [
                 [-1.0, -1.0, -1.0],
@@ -120,7 +108,7 @@ impl BimMesh {
                 [1.0, -1.0, 1.0],
                 [-1.0, -1.0, 1.0],
             ],
-        ));
+        );
         let mut indices = Vec::with_capacity(36);
         for f in 0..6u32 {
             let b = f * 4;

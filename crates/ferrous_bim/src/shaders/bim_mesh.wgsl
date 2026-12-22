@@ -21,6 +21,14 @@ struct Instance {
     ids: vec4<u32>,
 };
 @group(1) @binding(0) var<storage, read> instances: array<Instance>;
+struct ShadowData {
+    light_view_proj: mat4x4<f32>,
+    params: vec4<f32>,
+};
+@group(2) @binding(0) var<uniform> shadow: ShadowData;
+@group(2) @binding(1) var shadow_sampler: sampler_comparison;
+@group(2) @binding(2) var shadow_map: texture_depth_2d;
+
 
 struct VsIn {
     @location(0) position: vec3<f32>,
@@ -105,7 +113,30 @@ fn fs_main(input: VsOut) -> @location(0) vec4<f32> {
     let diffuse = albedo * (1.0 - metallic) * n_dot_l * camera.light_color.rgb / 3.14159265;
     let hemisphere = 0.55 + 0.45 * n.y;
     let ambient = camera.ambient.rgb * camera.ambient.a * albedo * hemisphere;
-    var lit = ambient + diffuse + spec * n_dot_l * camera.light_color.rgb + albedo * emissive;
+    let shadow_pos = shadow.light_view_proj * vec4<f32>(input.world_pos, 1.0);
+    let shadow_ndc = shadow_pos.xyz / max(shadow_pos.w, 0.0001);
+    let shadow_uv = vec2<f32>(shadow_ndc.x * 0.5 + 0.5, -shadow_ndc.y * 0.5 + 0.5);
+    let shadow_in = shadow_uv.x >= 0.0 && shadow_uv.x <= 1.0 &&
+        shadow_uv.y >= 0.0 && shadow_uv.y <= 1.0 &&
+        shadow_ndc.z >= 0.0 && shadow_ndc.z <= 1.0;
+    let texel = shadow.params.z;
+    var pcf = 0.0;
+    for (var oy: i32 = -1; oy <= 1; oy = oy + 1) {
+        for (var ox: i32 = -1; ox <= 1; ox = ox + 1) {
+            let off = vec2<f32>(f32(ox), f32(oy)) * texel;
+            let sample_uv = clamp(shadow_uv + off, vec2<f32>(0.0), vec2<f32>(1.0));
+            pcf += textureSampleCompare(
+                shadow_map,
+                shadow_sampler,
+                sample_uv,
+                shadow_ndc.z - shadow.params.y,
+            );
+        }
+    }
+    let shadow_on = shadow.params.x > 0.5 && shadow_in;
+    let shadow_factor = select(1.0, pcf / 9.0, shadow_on);
+    let direct = (diffuse + spec * n_dot_l * camera.light_color.rgb) * shadow_factor;
+    var lit = ambient + direct + albedo * emissive;
     let is_selected = input.ids.x == camera.selection.x && input.ids.y == camera.selection.y;
     let is_hovered = input.ids.x == camera.selection.z && input.ids.y == camera.selection.w;
     if (is_selected) {

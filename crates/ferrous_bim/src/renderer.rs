@@ -7,20 +7,23 @@ use ferrous_core::scene::Camera;
 
 use crate::clip::{ClipPlane, MAX_CLIP_PLANES};
 use crate::gpu_helpers::{
-    create_depth, create_id_texture, depth_attachment, storage_layout, uniform_layout,
+    create_depth, create_id_texture, create_shadow_map, create_shadow_sampler, depth_attachment,
+    shadow_layout, storage_layout, uniform_layout, SHADOW_SIZE,
 };
 use crate::id_readback::{IdReadback, PickError, DEFAULT_PICK_SLOTS};
 use crate::gpu_mesh::{BatchUploadStats, GpuBatch, GpuMesh};
 use crate::pipelines::{
     build_cap_fill_pipeline, build_cap_stencil_pipeline, build_edge_pipeline, build_id_pipeline,
-    build_mesh_pipeline,
+    build_mesh_pipeline, build_shadow_pipeline,
 };
 use crate::scene::BimScene;
-use crate::uniforms::{BimLighting, CameraUniform};
+use crate::uniforms::{BimLighting, CameraUniform, ShadowUniform};
 
 pub(super) const CAP_PLANE_STRIDE: u64 = 256;
 
+mod frame;
 mod passes;
+mod shadow;
 
 /// Hardware-independent counters for one BIM frame.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -37,6 +40,12 @@ pub struct BimFrameStats {
     pub cap_passes: u32,
     /// ID-buffer draw calls encoded this frame (one per mesh batch).
     pub id_draw_calls: u32,
+    /// Shadow-map draw calls encoded this frame (zero when skipped).
+    pub shadow_draw_calls: u32,
+    /// Whether the shadow pass ran this frame.
+    pub shadow_rendered: bool,
+    /// Whether the colour/id/cap/edge passes ran this frame.
+    pub color_rendered: bool,
     /// Resident GPU bytes owned by the renderer (buffers + targets).
     pub gpu_bytes: u64,
 }
@@ -59,6 +68,13 @@ pub struct BimRenderer {
     cap_stencil_pipeline: wgpu::RenderPipeline,
     cap_fill_pipeline: wgpu::RenderPipeline,
     id_pipeline: wgpu::RenderPipeline,
+    shadow_pipeline: wgpu::RenderPipeline,
+    _shadow_texture: wgpu::Texture,
+    shadow_view: wgpu::TextureView,
+    shadow_bind_group: wgpu::BindGroup,
+    shadow_uniform_buffer: wgpu::Buffer,
+    shadow_camera_buffer: wgpu::Buffer,
+    shadow_camera_bind_group: wgpu::BindGroup,
     depth_texture: wgpu::Texture,
     depth_view: wgpu::TextureView,
     id_texture: wgpu::Texture,
@@ -66,6 +82,12 @@ pub struct BimRenderer {
     id_readback: IdReadback,
     selected: Option<u64>,
     hovered: Option<u64>,
+    shadow_dirty: bool,
+    color_dirty: bool,
+    shadow_enabled: bool,
+    last_scene_revision: u64,
+    last_view_proj: Option<[f32; 16]>,
+    last_clear_color: Option<[f64; 4]>,
     lighting: BimLighting,
     edge_width_px: f32,
     clip_planes: Vec<ClipPlane>,
@@ -86,6 +108,7 @@ impl BimRenderer {
         let camera_layout = uniform_layout(&device, "BIM camera layout", false);
         let instance_layout = storage_layout(&device, "BIM instance layout");
         let edge_layout = storage_layout(&device, "BIM edge layout");
+        let shadow_layout = shadow_layout(&device);
         let cap_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("BIM cap layout"),
             entries: &[
@@ -156,7 +179,13 @@ impl BimRenderer {
                 },
             ],
         });
-        let pipeline = build_mesh_pipeline(&device, &camera_layout, &instance_layout, format);
+        let pipeline = build_mesh_pipeline(
+            &device,
+            &camera_layout,
+            &instance_layout,
+            &shadow_layout,
+            format,
+        );
         let edge_pipeline = build_edge_pipeline(
             &device,
             &camera_layout,
@@ -164,10 +193,65 @@ impl BimRenderer {
             &edge_layout,
             format,
         );
-        let cap_stencil_pipeline =
-            build_cap_stencil_pipeline(&device, &camera_layout, &instance_layout, format);
+        let cap_stencil_pipeline = build_cap_stencil_pipeline(
+            &device,
+            &camera_layout,
+            &instance_layout,
+            &shadow_layout,
+            format,
+        );
         let cap_fill_pipeline = build_cap_fill_pipeline(&device, &cap_layout, format);
         let id_pipeline = build_id_pipeline(&device, &camera_layout, &instance_layout);
+        let shadow_pipeline = build_shadow_pipeline(&device, &camera_layout, &instance_layout);
+        let (shadow_texture, shadow_view) = create_shadow_map(&device);
+        let shadow_sampler = create_shadow_sampler(&device);
+        let shadow_uniform_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("BIM shadow uniform"),
+            size: std::mem::size_of::<ShadowUniform>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let initial_shadow = ShadowUniform {
+            light_view_proj: glam::Mat4::IDENTITY.to_cols_array_2d(),
+            params: [0.0; 4],
+        };
+        queue.write_buffer(
+            &shadow_uniform_buffer,
+            0,
+            bytemuck::bytes_of(&initial_shadow),
+        );
+        let shadow_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("BIM shadow bind group"),
+            layout: &shadow_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: shadow_uniform_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&shadow_sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&shadow_view),
+                },
+            ],
+        });
+        let shadow_camera_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("BIM shadow camera uniform"),
+            size: std::mem::size_of::<CameraUniform>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let shadow_camera_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("BIM shadow camera bind group"),
+            layout: &camera_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: shadow_camera_buffer.as_entire_binding(),
+            }],
+        });
         let (depth_texture, depth_view) = create_depth(&device, width, height);
         let (id_texture, id_view) = create_id_texture(&device, width, height);
         let id_readback = IdReadback::new(&device, DEFAULT_PICK_SLOTS);
@@ -188,6 +272,13 @@ impl BimRenderer {
             cap_stencil_pipeline,
             cap_fill_pipeline,
             id_pipeline,
+            shadow_pipeline,
+            _shadow_texture: shadow_texture,
+            shadow_view,
+            shadow_bind_group,
+            shadow_uniform_buffer,
+            shadow_camera_buffer,
+            shadow_camera_bind_group,
             depth_texture,
             depth_view,
             id_texture,
@@ -195,6 +286,12 @@ impl BimRenderer {
             id_readback,
             selected: None,
             hovered: None,
+            shadow_dirty: true,
+            color_dirty: true,
+            shadow_enabled: false,
+            last_scene_revision: u64::MAX,
+            last_view_proj: None,
+            last_clear_color: None,
             lighting: BimLighting::default(),
             edge_width_px: 1.5,
             clip_planes: Vec::new(),
@@ -216,7 +313,10 @@ impl BimRenderer {
 
     /// Replaces the directional light / ambient settings.
     pub fn set_lighting(&mut self, lighting: BimLighting) {
-        self.lighting = lighting;
+        if self.lighting != lighting {
+            self.lighting = lighting;
+            self.mark_dirty();
+        }
     }
 
     pub fn lighting(&self) -> BimLighting {
@@ -225,7 +325,11 @@ impl BimRenderer {
 
     /// Sets the edge thickness in pixels (constant on screen at every depth).
     pub fn set_edge_width_px(&mut self, width_px: f32) {
-        self.edge_width_px = width_px.max(0.5);
+        let next = width_px.max(0.5);
+        if (next - self.edge_width_px).abs() > 1e-6 {
+            self.edge_width_px = next;
+            self.color_dirty = true;
+        }
     }
 
     pub fn edge_width_px(&self) -> f32 {
@@ -234,9 +338,13 @@ impl BimRenderer {
 
     /// Replaces the active clip planes (extra planes past the limit are ignored).
     pub fn set_clip_planes(&mut self, planes: &[ClipPlane]) {
+        let next = &planes[..planes.len().min(MAX_CLIP_PLANES)];
+        if self.clip_planes.as_slice() == next {
+            return;
+        }
         self.clip_planes.clear();
-        self.clip_planes
-            .extend_from_slice(&planes[..planes.len().min(MAX_CLIP_PLANES)]);
+        self.clip_planes.extend_from_slice(next);
+        self.mark_dirty();
     }
 
     pub fn clip_planes(&self) -> &[ClipPlane] {
@@ -244,17 +352,40 @@ impl BimRenderer {
     }
 
     pub fn clear_clip_planes(&mut self) {
-        self.clip_planes.clear();
+        if !self.clip_planes.is_empty() {
+            self.clip_planes.clear();
+            self.mark_dirty();
+        }
+    }
+
+    /// Marks both the colour and shadow passes dirty (next render redraws).
+    pub fn mark_dirty(&mut self) {
+        self.shadow_dirty = true;
+        self.color_dirty = true;
+    }
+
+    pub fn needs_redraw(&self) -> bool {
+        self.shadow_dirty || self.color_dirty
+    }
+
+    pub fn shadow_enabled(&self) -> bool {
+        self.shadow_enabled
     }
 
     /// Sets the selected element id (highlighted in blue in the next frame).
     pub fn set_selected(&mut self, id: Option<u64>) {
-        self.selected = id;
+        if self.selected != id {
+            self.selected = id;
+            self.color_dirty = true;
+        }
     }
 
     /// Sets the hovered element id (highlighted in orange).
     pub fn set_hovered(&mut self, id: Option<u64>) {
-        self.hovered = id;
+        if self.hovered != id {
+            self.hovered = id;
+            self.color_dirty = true;
+        }
     }
 
     pub fn selected(&self) -> Option<u64> {
@@ -273,10 +404,8 @@ impl BimRenderer {
             &device,
             &queue,
             &self.id_texture,
-            x,
-            y,
-            self.width,
-            self.height,
+            [x, y],
+            [self.width, self.height],
         )
     }
 
@@ -308,96 +437,21 @@ impl BimRenderer {
         let (id_texture, id_view) = create_id_texture(device, width, height);
         self.id_texture = id_texture;
         self.id_view = id_view;
+        self.mark_dirty();
     }
 
     /// Resident GPU bytes: uniforms, depth target, meshes and batches.
     pub fn gpu_bytes(&self) -> u64 {
-        let camera = self.camera_buffer.size() + self.plane_buffer.size();
+        let camera = self.camera_buffer.size()
+            + self.plane_buffer.size()
+            + self.shadow_uniform_buffer.size()
+            + self.shadow_camera_buffer.size();
         let depth = (self.width as u64) * (self.height as u64) * 4;
         let id_buffer = (self.width as u64) * (self.height as u64) * 4;
+        let shadow = (SHADOW_SIZE as u64) * (SHADOW_SIZE as u64) * 4;
         let meshes: u64 = self.gpu_meshes.iter().flatten().map(|m| m.gpu_bytes()).sum();
         let batches: u64 = self.gpu_batches.iter().map(|b| b.gpu_bytes()).sum();
-        camera + depth + id_buffer + meshes + batches
-    }
-
-    /// Syncs dirty meshes and instance ranges to the GPU, returning upload
-    /// counters. Only changed element slots reach `queue.write_buffer`.
-    pub fn sync_scene(&mut self, scene: &mut BimScene) -> BatchUploadStats {
-        let mesh_count = scene.meshes().len();
-        self.gpu_meshes.resize_with(mesh_count, || None);
-        self.uploaded_revisions.resize(mesh_count, 0);
-        for id in 0..mesh_count {
-            let entry = &scene.meshes()[id];
-            if self.uploaded_revisions[id] != entry.revision {
-                self.gpu_meshes[id] = GpuMesh::upload(
-                    &self.device,
-                    &entry.mesh,
-                    entry.revision,
-                    &format!("BIM mesh {id}"),
-                    &self.edge_layout,
-                );
-                self.uploaded_revisions[id] = entry.revision;
-            }
-        }
-        self.gpu_batches.resize_with(mesh_count, GpuBatch::default);
-        let mut stats = BatchUploadStats::default();
-        let device = self.device.clone();
-        let queue = self.queue.clone();
-        let layout = &self.instance_layout;
-        for (id, batch) in scene.batches_mut().iter_mut().enumerate() {
-            self.gpu_batches[id].sync(&device, &queue, layout, batch, &mut stats);
-        }
-        stats
-    }
-
-    fn write_camera(&self, camera: &Camera) {
-        let mut uniform =
-            CameraUniform::from_camera(camera, self.width, self.height, &self.lighting);
-        uniform.params[2] = self.edge_width_px;
-        uniform.params[3] = self.clip_planes.len() as f32;
-        if let Some(id) = self.selected {
-            uniform.selection[0] = id as u32;
-            uniform.selection[1] = (id >> 32) as u32;
-        }
-        if let Some(id) = self.hovered {
-            uniform.selection[2] = id as u32;
-            uniform.selection[3] = (id >> 32) as u32;
-        }
-        for (index, plane) in self.clip_planes.iter().enumerate() {
-            let packed = plane.uniform();
-            uniform.clip_planes[index] = packed;
-            self.queue.write_buffer(
-                &self.plane_buffer,
-                index as u64 * CAP_PLANE_STRIDE,
-                bytemuck::bytes_of(&packed),
-            );
-        }
-        self.queue
-            .write_buffer(&self.camera_buffer, 0, bytemuck::bytes_of(&uniform));
-    }
-
-    /// Encodes one frame into `target_view` (cleared to `clear`).
-    pub fn render(
-        &mut self,
-        encoder: &mut wgpu::CommandEncoder,
-        target_view: &wgpu::TextureView,
-        scene: &mut BimScene,
-        camera: &Camera,
-        clear: wgpu::Color,
-    ) -> BimFrameStats {
-        let upload = self.sync_scene(scene);
-        self.write_camera(camera);
-        let mut stats = BimFrameStats {
-            upload_bytes: upload.upload_bytes,
-            upload_ranges: upload.upload_ranges,
-            ..Default::default()
-        };
-        self.encode_main(encoder, target_view, clear, &mut stats);
-        self.encode_id(encoder, &mut stats);
-        self.encode_caps(encoder, target_view, &mut stats);
-        self.encode_edges(encoder, target_view, &mut stats);
-        stats.gpu_bytes = self.gpu_bytes();
-        stats
+        camera + depth + id_buffer + shadow + meshes + batches
     }
 
 

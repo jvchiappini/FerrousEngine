@@ -45,11 +45,7 @@ fn poll_pick(
     }
 }
 
-fn main() {
-    let out = std::env::args()
-        .nth(1)
-        .unwrap_or_else(|| "tmp/bim-3d/step6_selection.png".to_string());
-    let mut harness = BimHarness::new(WIDTH, HEIGHT).expect("headless GPU");
+fn build_scene() -> (BimScene, f32) {
     let mut scene = BimScene::new(LocalOrigin::default());
     let colors: [[f32; 4]; 4] = [
         [0.72, 0.70, 0.66, 1.0],
@@ -92,7 +88,15 @@ fn main() {
             ground,
         )
         .unwrap();
+    (scene, span)
+}
 
+fn main() {
+    let out = std::env::args()
+        .nth(1)
+        .unwrap_or_else(|| "tmp/bim-3d/step6_selection.png".to_string());
+    let mut harness = BimHarness::new(WIDTH, HEIGHT).expect("headless GPU");
+    let (mut scene, _span) = build_scene();
     let mut camera = BimCamera::new(WIDTH as f32 / HEIGHT as f32);
     let (min, max) = scene.local_bounds().unwrap();
     camera.frame_box(min, max);
@@ -116,7 +120,6 @@ fn main() {
     println!("picked at ({:.1},{:.1}) -> {picked:?}", pixel.x, pixel.y);
     assert_eq!(picked, Some(500), "id buffer must return element 500");
 
-    // Background pick returns None.
     harness.renderer.request_pick(2, 2).expect("background pick");
     let background = poll_pick(&mut harness, &scene);
     println!("background pick -> {background:?}");

@@ -8,6 +8,7 @@ use ferrous_bim::scene::{BimMaterial, BimScene};
 use ferrous_bim::test_scene::box_scene;
 use ferrous_bim::clip::ClipPlane;
 use ferrous_bim::transform::LocalOrigin;
+use ferrous_bim::uniforms::BimLighting;
 use ferrous_core::scene::Camera;
 use glam::Vec3;
 
@@ -27,24 +28,7 @@ fn write_png(path: &str, width: u32, height: u32, pixels: &[u8]) -> Result<(), S
     Ok(())
 }
 
-fn main() {
-    let args: Vec<String> = std::env::args().collect();
-    let out = args
-        .get(1)
-        .cloned()
-        .unwrap_or_else(|| "tmp/bim-3d/step2_meshes.png".to_string());
-    let clip_mode = args.get(2).map(String::as_str).unwrap_or("");
-    let mut harness = BimHarness::new(WIDTH, HEIGHT).expect("headless GPU");
-    if clip_mode == "single" {
-        harness
-            .renderer
-            .set_clip_planes(&[ClipPlane::new(Vec3::new(1.0, 0.0, 0.0), Vec3::new(1.0, 0.0, 0.0))]);
-    } else if clip_mode == "double" {
-        harness.renderer.set_clip_planes(&[
-            ClipPlane::new(Vec3::new(1.0, 0.0, 0.0), Vec3::new(1.0, 0.0, 0.0)),
-            ClipPlane::new(Vec3::new(0.0, 0.0, 1.0), Vec3::new(0.0, 0.0, 1.0)),
-        ]);
-    }
+fn build_scene(box_count: usize) -> (BimScene, f32) {
     let mut scene = BimScene::new(LocalOrigin::default());
     let colors: [[f32; 4]; 4] = [
         [0.72, 0.70, 0.66, 1.0],
@@ -60,7 +44,7 @@ fn main() {
             emissive: 0.0,
         });
     }
-    let boxes = box_scene(500, 4);
+    let boxes = box_scene(box_count, 4);
     let side = (boxes.len() as f32).sqrt().ceil();
     let span = side * 2.0;
     for (index, b) in boxes.into_iter().enumerate() {
@@ -87,8 +71,15 @@ fn main() {
             ground,
         )
         .unwrap();
+    (scene, span)
+}
+
+fn configure_camera(clip_mode: &str, span: f32) -> Camera {
     let mut camera = Camera::new();
-    if clip_mode.is_empty() {
+    if clip_mode == "shadows" {
+        camera.eye = Vec3::new(span * 0.75, span * 0.65, span * 1.05);
+        camera.target = Vec3::new(-1.0, 1.0, -1.0);
+    } else if clip_mode.is_empty() {
         camera.eye = Vec3::new(span * 0.75, span * 0.8, span * 1.05);
         camera.target = Vec3::new(0.0, 2.0, 0.0);
     } else {
@@ -102,15 +93,51 @@ fn main() {
     {
         *aspect_ratio = WIDTH as f32 / HEIGHT as f32;
     }
+    camera
+}
+
+fn apply_mode(harness: &mut BimHarness, clip_mode: &str) {
+    if clip_mode == "single" {
+        harness.renderer.set_clip_planes(&[ClipPlane::new(
+            Vec3::new(1.0, 0.0, 0.0),
+            Vec3::new(1.0, 0.0, 0.0),
+        )]);
+    } else if clip_mode == "double" {
+        harness.renderer.set_clip_planes(&[
+            ClipPlane::new(Vec3::new(1.0, 0.0, 0.0), Vec3::new(1.0, 0.0, 0.0)),
+            ClipPlane::new(Vec3::new(0.0, 0.0, 1.0), Vec3::new(0.0, 0.0, 1.0)),
+        ]);
+    } else if clip_mode == "shadows" {
+        harness.renderer.set_lighting(BimLighting {
+            to_light: Vec3::new(0.75, 0.55, 0.35).normalize().to_array(),
+            intensity: 3.6,
+            ..Default::default()
+        });
+    }
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let out = args
+        .get(1)
+        .cloned()
+        .unwrap_or_else(|| "tmp/bim-3d/step2_meshes.png".to_string());
+    let clip_mode = args.get(2).map(String::as_str).unwrap_or("");
+    let mut harness = BimHarness::new(WIDTH, HEIGHT).expect("headless GPU");
+    apply_mode(&mut harness, clip_mode);
+    let box_count = if clip_mode == "shadows" { 36 } else { 500 };
+    let (mut scene, span) = build_scene(box_count);
+    let camera = configure_camera(clip_mode, span);
     let stats = harness.render(&mut scene, &camera);
     let mut pixels = Vec::new();
     harness.read_pixels_into(&mut pixels).expect("readback");
     write_png(&out, WIDTH, HEIGHT, &pixels).expect("write png");
     println!(
-        "captured {out}: draw_calls={} edge_draws={} cap_passes={} instances={} triangles={} gpu_bytes={} adapter={}",
+        "captured {out}: draw_calls={} edge_draws={} cap_passes={} shadow_draws={} instances={} triangles={} gpu_bytes={} adapter={}",
         stats.draw_calls,
         stats.edge_draw_calls,
         stats.cap_passes,
+        stats.shadow_draw_calls,
         stats.instances_drawn,
         stats.triangles,
         stats.gpu_bytes,

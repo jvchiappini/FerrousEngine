@@ -7,6 +7,7 @@ pub fn build_mesh_pipeline(
     device: &wgpu::Device,
     camera_layout: &wgpu::BindGroupLayout,
     instance_layout: &wgpu::BindGroupLayout,
+    shadow_layout: &wgpu::BindGroupLayout,
     format: wgpu::TextureFormat,
 ) -> wgpu::RenderPipeline {
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -15,7 +16,7 @@ pub fn build_mesh_pipeline(
     });
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("BIM mesh pipeline layout"),
-        bind_group_layouts: &[camera_layout, instance_layout],
+        bind_group_layouts: &[camera_layout, instance_layout, shadow_layout],
         push_constant_ranges: &[],
     });
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -118,6 +119,7 @@ pub fn build_cap_stencil_pipeline(
     device: &wgpu::Device,
     camera_layout: &wgpu::BindGroupLayout,
     instance_layout: &wgpu::BindGroupLayout,
+    shadow_layout: &wgpu::BindGroupLayout,
     format: wgpu::TextureFormat,
 ) -> wgpu::RenderPipeline {
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -126,7 +128,7 @@ pub fn build_cap_stencil_pipeline(
     });
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("BIM cap stencil layout"),
-        bind_group_layouts: &[camera_layout, instance_layout],
+        bind_group_layouts: &[camera_layout, instance_layout, shadow_layout],
         push_constant_ranges: &[],
     });
     let face = wgpu::StencilFaceState {
@@ -293,6 +295,56 @@ pub fn build_id_pipeline(
             format: wgpu::TextureFormat::Depth24PlusStencil8,
             depth_write_enabled: false,
             depth_compare: wgpu::CompareFunction::LessEqual,
+            stencil: wgpu::StencilState::default(),
+            bias: wgpu::DepthBiasState::default(),
+        }),
+        multisample: wgpu::MultisampleState::default(),
+        multiview: None,
+        cache: None,
+    })
+}
+
+/// Directional shadow depth pipeline: same camera + instance layouts, depth
+/// only, fragment shader discards clipped geometry.
+pub fn build_shadow_pipeline(
+    device: &wgpu::Device,
+    camera_layout: &wgpu::BindGroupLayout,
+    instance_layout: &wgpu::BindGroupLayout,
+) -> wgpu::RenderPipeline {
+    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("BIM shadow shader"),
+        source: wgpu::ShaderSource::Wgsl(include_str!("shaders/bim_shadow.wgsl").into()),
+    });
+    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("BIM shadow pipeline layout"),
+        bind_group_layouts: &[camera_layout, instance_layout],
+        push_constant_ranges: &[],
+    });
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("BIM shadow pipeline"),
+        layout: Some(&layout),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vs_main"),
+            buffers: &[BimVertex::layout()],
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("fs_main"),
+            targets: &[],
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+        }),
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleList,
+            front_face: wgpu::FrontFace::Ccw,
+            cull_mode: Some(wgpu::Face::Back),
+            ..Default::default()
+        },
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: wgpu::TextureFormat::Depth32Float,
+            depth_write_enabled: true,
+            depth_compare: wgpu::CompareFunction::Less,
             stencil: wgpu::StencilState::default(),
             bias: wgpu::DepthBiasState::default(),
         }),

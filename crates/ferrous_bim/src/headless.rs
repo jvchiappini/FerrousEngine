@@ -78,6 +78,31 @@ impl BimHarness {
         stats
     }
 
+    /// Encodes and submits only when something changed; returns `None`
+    /// without submitting an empty command buffer when nothing changed.
+    pub fn render_if_dirty(
+        &mut self,
+        scene: &mut BimScene,
+        camera: &Camera,
+    ) -> Option<BimFrameStats> {
+        let mut encoder = self
+            .context
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("BIM harness dirty frame"),
+            });
+        let stats = self.renderer.render_if_dirty(
+            &mut encoder,
+            &self.target.view,
+            scene,
+            camera,
+            self.clear_color,
+        )?;
+        self.context.queue.submit(Some(encoder.finish()));
+        let _ = self.context.device.poll(wgpu::Maintain::Poll);
+        Some(stats)
+    }
+
     /// Reads the rendered target into tightly packed RGBA8 rows.
     pub fn read_pixels_into(&self, out: &mut Vec<u8>) -> Result<(), ReadbackError> {
         self.target

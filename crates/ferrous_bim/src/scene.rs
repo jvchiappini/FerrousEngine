@@ -63,6 +63,7 @@ pub struct BimScene {
     batches: Vec<MeshBatchCpu>,
     elements: Vec<BimElement>,
     index_by_id: HashMap<u64, usize>,
+    revision: u64,
 }
 
 impl BimScene {
@@ -79,7 +80,18 @@ impl BimScene {
             batches: vec![MeshBatchCpu::default()],
             elements: Vec::new(),
             index_by_id: HashMap::new(),
+            revision: 1,
         }
+    }
+
+    /// Monotonic revision that changes on every scene mutation. The renderer
+    /// uses it to decide whether colour and shadow passes need re-encoding.
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    fn touch(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
     }
 
     pub fn origin(&self) -> LocalOrigin {
@@ -92,6 +104,7 @@ impl BimScene {
             return;
         }
         self.origin = origin;
+        self.touch();
         let indices: Vec<usize> = (0..self.elements.len()).collect();
         for index in indices {
             let element = &self.elements[index];
@@ -107,6 +120,7 @@ impl BimScene {
     /// Adds a material and returns its index.
     pub fn add_material(&mut self, material: BimMaterial) -> u32 {
         self.materials.push(material);
+        self.touch();
         (self.materials.len() - 1) as u32
     }
 
@@ -120,6 +134,7 @@ impl BimScene {
             return;
         };
         *slot = material;
+        self.touch();
         for element_index in 0..self.elements.len() {
             if self.elements[element_index].material == index {
                 let mesh = self.elements[element_index].mesh;
@@ -140,6 +155,7 @@ impl BimScene {
             revision: 1,
         });
         self.batches.push(MeshBatchCpu::default());
+        self.touch();
         id
     }
 
@@ -148,6 +164,7 @@ impl BimScene {
         if let Some(entry) = self.meshes.get_mut(id as usize) {
             entry.mesh = mesh;
             entry.revision = entry.revision.wrapping_add(1);
+            self.touch();
         }
     }
 
@@ -221,6 +238,7 @@ impl BimScene {
         batch.instances.push(instance);
         batch.owners.push(index);
         batch.mark_slot(slot);
+        self.touch();
         Ok(())
     }
 
@@ -249,6 +267,7 @@ impl BimScene {
             self.batches[mesh].instances[slot] = instance;
             self.batches[mesh].mark_slot(slot as u32);
         }
+        self.touch();
         true
     }
 
@@ -268,6 +287,7 @@ impl BimScene {
         element.scale = scale;
         element.rotation = rotation;
         self.mark_element_dirty(index);
+        self.touch();
         true
     }
 
@@ -281,6 +301,7 @@ impl BimScene {
         };
         self.elements[index].material = material;
         self.mark_element_dirty(index);
+        self.touch();
         true
     }
 
@@ -291,6 +312,7 @@ impl BimScene {
         };
         self.elements[index].visible = visible;
         self.mark_element_dirty(index);
+        self.touch();
         true
     }
 
@@ -419,82 +441,6 @@ impl std::fmt::Display for BimError {
 }
 
 impl std::error::Error for BimError {}
+
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn scene_with(count: u64) -> BimScene {
-        let mut scene = BimScene::new(LocalOrigin::default());
-        for id in 1..=count {
-            scene
-                .add_box_local(id, Vec3::new(id as f32, 0.0, 0.0), Vec3::splat(0.5), 0)
-                .unwrap();
-        }
-        scene
-    }
-
-    #[test]
-    fn changing_one_element_marks_one_slot_and_leaves_others_clean() {
-        let mut scene = scene_with(500);
-        let batch = &mut scene.batches_mut()[0];
-        let _ = batch.take_dirty_ranges();
-        assert!(scene.set_element_transform(
-            42,
-            [42.0, 3.0, 0.0],
-            Vec3::new(1.0, 2.0, 0.5),
-            Quat::IDENTITY,
-        ));
-        let ranges = scene.batches_mut()[0].take_dirty_ranges();
-        assert_eq!(ranges, vec![(41, 1)]);
-        assert_eq!(scene.element(42).unwrap().batch_slot, 41);
-    }
-
-    #[test]
-    fn remove_swap_keeps_remaining_elements_addressable() {
-        let mut scene = scene_with(5);
-        assert!(scene.remove_element(2));
-        assert_eq!(scene.element_count(), 4);
-        assert!(scene.element(2).is_none());
-        assert!(scene.element(5).is_some());
-        let slot = scene.element(5).unwrap().batch_slot as usize;
-        let instance = &scene.batches_mut()[0].instances[slot];
-        assert_eq!(instance.ids[0], 5);
-    }
-
-    #[test]
-    fn large_world_coordinates_render_relative_to_local_origin() {
-        let origin = LocalOrigin::new([500_000.0, 7_000_000.0, 0.0]);
-        let mut scene = BimScene::new(origin);
-        scene
-            .add_box_world(
-                7,
-                [500_000.0, 7_000_000.0, 0.0],
-                Vec3::new(1.0, 1.0, 1.0),
-                0,
-            )
-            .unwrap();
-        let instance = &scene.batches_mut()[0].instances[0];
-        let translation = glam::Vec3::new(
-            instance.model[3][0],
-            instance.model[3][1],
-            instance.model[3][2],
-        );
-        assert!(translation.length() < 1e-4, "translation={translation:?}");
-    }
-
-    #[test]
-    fn duplicate_ids_and_unknown_materials_are_rejected() {
-        let mut scene = BimScene::new(LocalOrigin::default());
-        scene
-            .add_box_local(1, Vec3::ZERO, Vec3::ONE, 0)
-            .unwrap();
-        assert_eq!(
-            scene.add_box_local(1, Vec3::ZERO, Vec3::ONE, 0),
-            Err(BimError::DuplicateId(1))
-        );
-        assert_eq!(
-            scene.add_box_local(2, Vec3::ZERO, Vec3::ONE, 9),
-            Err(BimError::UnknownMaterial(9))
-        );
-    }
-}
+mod tests;

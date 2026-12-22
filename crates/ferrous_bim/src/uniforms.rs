@@ -122,3 +122,12 @@ pub fn view_projection(camera: &Camera) -> Mat4 {
     };
     OPENGL_TO_WGPU * proj * view
 }
+
+/// Directional shadow sampling uniform (group 2, binding 0 of the mesh pass).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct ShadowUniform {
+    pub light_view_proj: [[f32; 4]; 4],
+    /// x = enabled, y = depth bias, z = 1/shadow_size, w = reserved.
+    pub params: [f32; 4],
+}

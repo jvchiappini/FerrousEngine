@@ -92,22 +92,12 @@ impl GpuMesh {
 }
 
 /// One large instance storage buffer for a mesh batch.
+#[derive(Default)]
 pub struct GpuBatch {
     pub buffer: Option<wgpu::Buffer>,
     pub bind_group: Option<Arc<wgpu::BindGroup>>,
     pub capacity: u32,
     pub count: u32,
-}
-
-impl Default for GpuBatch {
-    fn default() -> Self {
-        Self {
-            buffer: None,
-            bind_group: None,
-            capacity: 0,
-            count: 0,
-        }
-    }
 }
 
 impl GpuBatch {
