@@ -1,0 +1,22 @@
+[package]
+name = "ferrous_bim"
+version = "0.1.0"
+edition = "2021"
+description = "Additive BIM scene layer for FerrousEngine: batched building elements, work camera, edges, clipping, selection and on-demand rendering."
+license = "MIT"
+
+[dependencies]
+wgpu = { workspace = true }
+glam = { workspace = true }
+bytemuck = { version = "1.14", features = ["derive"] }
+log = "0.4"
+ferrous_gpu = { path = "../ferrous_gpu" }
+ferrous_core = { path = "../ferrous_core" }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+pollster = "0.3"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+ferrous_core = { path = "../ferrous_core", features = ["ecs", "gpu"] }
+ferrous_renderer = { path = "../ferrous_renderer" }
+png = "0.17"
