@@ -6,16 +6,21 @@ use std::sync::Arc;
 use ferrous_core::scene::Camera;
 
 use crate::clip::{ClipPlane, MAX_CLIP_PLANES};
-use crate::gpu_helpers::{create_depth, depth_attachment, storage_layout, uniform_layout};
+use crate::gpu_helpers::{
+    create_depth, create_id_texture, depth_attachment, storage_layout, uniform_layout,
+};
+use crate::id_readback::{IdReadback, PickError, DEFAULT_PICK_SLOTS};
 use crate::gpu_mesh::{BatchUploadStats, GpuBatch, GpuMesh};
 use crate::pipelines::{
-    build_cap_fill_pipeline, build_cap_stencil_pipeline, build_edge_pipeline,
+    build_cap_fill_pipeline, build_cap_stencil_pipeline, build_edge_pipeline, build_id_pipeline,
     build_mesh_pipeline,
 };
 use crate::scene::BimScene;
 use crate::uniforms::{BimLighting, CameraUniform};
 
-const CAP_PLANE_STRIDE: u64 = 256;
+pub(super) const CAP_PLANE_STRIDE: u64 = 256;
+
+mod passes;
 
 /// Hardware-independent counters for one BIM frame.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -30,6 +35,8 @@ pub struct BimFrameStats {
     pub edge_draw_calls: u32,
     /// Clip-plane cap passes encoded this frame.
     pub cap_passes: u32,
+    /// ID-buffer draw calls encoded this frame (one per mesh batch).
+    pub id_draw_calls: u32,
     /// Resident GPU bytes owned by the renderer (buffers + targets).
     pub gpu_bytes: u64,
 }
@@ -51,8 +58,14 @@ pub struct BimRenderer {
     edge_pipeline: wgpu::RenderPipeline,
     cap_stencil_pipeline: wgpu::RenderPipeline,
     cap_fill_pipeline: wgpu::RenderPipeline,
+    id_pipeline: wgpu::RenderPipeline,
     depth_texture: wgpu::Texture,
     depth_view: wgpu::TextureView,
+    id_texture: wgpu::Texture,
+    id_view: wgpu::TextureView,
+    id_readback: IdReadback,
+    selected: Option<u64>,
+    hovered: Option<u64>,
     lighting: BimLighting,
     edge_width_px: f32,
     clip_planes: Vec<ClipPlane>,
@@ -154,7 +167,10 @@ impl BimRenderer {
         let cap_stencil_pipeline =
             build_cap_stencil_pipeline(&device, &camera_layout, &instance_layout, format);
         let cap_fill_pipeline = build_cap_fill_pipeline(&device, &cap_layout, format);
+        let id_pipeline = build_id_pipeline(&device, &camera_layout, &instance_layout);
         let (depth_texture, depth_view) = create_depth(&device, width, height);
+        let (id_texture, id_view) = create_id_texture(&device, width, height);
+        let id_readback = IdReadback::new(&device, DEFAULT_PICK_SLOTS);
         Self {
             device,
             queue,
@@ -171,8 +187,14 @@ impl BimRenderer {
             edge_pipeline,
             cap_stencil_pipeline,
             cap_fill_pipeline,
+            id_pipeline,
             depth_texture,
             depth_view,
+            id_texture,
+            id_view,
+            id_readback,
+            selected: None,
+            hovered: None,
             lighting: BimLighting::default(),
             edge_width_px: 1.5,
             clip_planes: Vec::new(),
@@ -225,6 +247,54 @@ impl BimRenderer {
         self.clip_planes.clear();
     }
 
+    /// Sets the selected element id (highlighted in blue in the next frame).
+    pub fn set_selected(&mut self, id: Option<u64>) {
+        self.selected = id;
+    }
+
+    /// Sets the hovered element id (highlighted in orange).
+    pub fn set_hovered(&mut self, id: Option<u64>) {
+        self.hovered = id;
+    }
+
+    pub fn selected(&self) -> Option<u64> {
+        self.selected
+    }
+
+    pub fn hovered(&self) -> Option<u64> {
+        self.hovered
+    }
+
+    /// Queues a non-blocking pick at pixel `(x, y)` from the last id buffer.
+    pub fn request_pick(&mut self, x: u32, y: u32) -> Result<(), PickError> {
+        let device = self.device.clone();
+        let queue = self.queue.clone();
+        self.id_readback.request(
+            &device,
+            &queue,
+            &self.id_texture,
+            x,
+            y,
+            self.width,
+            self.height,
+        )
+    }
+
+    /// Polls the oldest pending pick without blocking. `None` means still in
+    /// flight; `Some(Ok(None))` means background; `Some(Ok(Some(id)))` maps the
+    /// pick index back to the element id through `scene`.
+    pub fn poll_pick(
+        &mut self,
+        scene: &BimScene,
+    ) -> Option<Result<Option<u64>, PickError>> {
+        let device = self.device.clone();
+        let result = self.id_readback.poll(&device)?;
+        Some(match result {
+            Ok(pick) => Ok(scene.element_id_by_pick(pick)),
+            Err(err) => Err(err),
+        })
+    }
+
     /// Resizes the depth/stencil target to match a new viewport.
     pub fn resize(&mut self, device: &wgpu::Device, width: u32, height: u32) {
         if self.width == width && self.height == height {
@@ -235,15 +305,19 @@ impl BimRenderer {
         let (texture, view) = create_depth(device, width, height);
         self.depth_texture = texture;
         self.depth_view = view;
+        let (id_texture, id_view) = create_id_texture(device, width, height);
+        self.id_texture = id_texture;
+        self.id_view = id_view;
     }
 
     /// Resident GPU bytes: uniforms, depth target, meshes and batches.
     pub fn gpu_bytes(&self) -> u64 {
         let camera = self.camera_buffer.size() + self.plane_buffer.size();
         let depth = (self.width as u64) * (self.height as u64) * 4;
+        let id_buffer = (self.width as u64) * (self.height as u64) * 4;
         let meshes: u64 = self.gpu_meshes.iter().flatten().map(|m| m.gpu_bytes()).sum();
         let batches: u64 = self.gpu_batches.iter().map(|b| b.gpu_bytes()).sum();
-        camera + depth + meshes + batches
+        camera + depth + id_buffer + meshes + batches
     }
 
     /// Syncs dirty meshes and instance ranges to the GPU, returning upload
@@ -281,6 +355,14 @@ impl BimRenderer {
             CameraUniform::from_camera(camera, self.width, self.height, &self.lighting);
         uniform.params[2] = self.edge_width_px;
         uniform.params[3] = self.clip_planes.len() as f32;
+        if let Some(id) = self.selected {
+            uniform.selection[0] = id as u32;
+            uniform.selection[1] = (id >> 32) as u32;
+        }
+        if let Some(id) = self.hovered {
+            uniform.selection[2] = id as u32;
+            uniform.selection[3] = (id >> 32) as u32;
+        }
         for (index, plane) in self.clip_planes.iter().enumerate() {
             let packed = plane.uniform();
             uniform.clip_planes[index] = packed;
@@ -311,155 +393,12 @@ impl BimRenderer {
             ..Default::default()
         };
         self.encode_main(encoder, target_view, clear, &mut stats);
+        self.encode_id(encoder, &mut stats);
         self.encode_caps(encoder, target_view, &mut stats);
         self.encode_edges(encoder, target_view, &mut stats);
         stats.gpu_bytes = self.gpu_bytes();
         stats
     }
 
-    fn encode_main(
-        &self,
-        encoder: &mut wgpu::CommandEncoder,
-        target_view: &wgpu::TextureView,
-        clear: wgpu::Color,
-        stats: &mut BimFrameStats,
-    ) {
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("BIM main pass"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: target_view,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(clear),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: Some(depth_attachment(&self.depth_view, true)),
-            occlusion_query_set: None,
-            timestamp_writes: None,
-        });
-        pass.set_pipeline(&self.pipeline);
-        pass.set_bind_group(0, &self.camera_bind_group, &[]);
-        for (id, batch) in self.gpu_batches.iter().enumerate() {
-            if let Some((mesh, bind_group)) = self.drawable(id, batch) {
-                pass.set_bind_group(1, bind_group, &[]);
-                pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
-                pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
-                pass.draw_indexed(0..mesh.index_count, 0, 0..batch.count);
-                stats.draw_calls += 1;
-                stats.instances_drawn += batch.count;
-                stats.triangles += (mesh.index_count / 3) as u64 * batch.count as u64;
-            }
-        }
-    }
 
-    fn encode_caps(
-        &self,
-        encoder: &mut wgpu::CommandEncoder,
-        target_view: &wgpu::TextureView,
-        stats: &mut BimFrameStats,
-    ) {
-        for (plane_index, _) in self.clip_planes.iter().enumerate() {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("BIM clip cap pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: target_view,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &self.depth_view,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Store,
-                    }),
-                    stencil_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(0),
-                        store: wgpu::StoreOp::Store,
-                    }),
-                }),
-                occlusion_query_set: None,
-                timestamp_writes: None,
-            });
-            pass.set_pipeline(&self.cap_stencil_pipeline);
-            pass.set_bind_group(0, &self.camera_bind_group, &[]);
-            for (id, batch) in self.gpu_batches.iter().enumerate() {
-                if let Some((mesh, bind_group)) = self.drawable(id, batch) {
-                    pass.set_bind_group(1, bind_group, &[]);
-                    pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
-                    pass.set_index_buffer(
-                        mesh.index_buffer.slice(..),
-                        wgpu::IndexFormat::Uint32,
-                    );
-                    pass.draw_indexed(0..mesh.index_count, 0, 0..batch.count);
-                }
-            }
-            pass.set_pipeline(&self.cap_fill_pipeline);
-            pass.set_bind_group(
-                0,
-                &self.cap_bind_group,
-                &[(plane_index as u32) * CAP_PLANE_STRIDE as u32],
-            );
-            pass.draw(0..3, 0..1);
-            stats.cap_passes += 1;
-        }
-    }
-
-    fn encode_edges(
-        &self,
-        encoder: &mut wgpu::CommandEncoder,
-        target_view: &wgpu::TextureView,
-        stats: &mut BimFrameStats,
-    ) {
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("BIM edge pass"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: target_view,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Load,
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: Some(depth_attachment(&self.depth_view, false)),
-            occlusion_query_set: None,
-            timestamp_writes: None,
-        });
-        pass.set_pipeline(&self.edge_pipeline);
-        pass.set_bind_group(0, &self.camera_bind_group, &[]);
-        for (id, batch) in self.gpu_batches.iter().enumerate() {
-            if batch.count == 0 {
-                continue;
-            }
-            let Some(mesh) = self.gpu_meshes.get(id).and_then(|m| m.as_ref()) else {
-                continue;
-            };
-            let Some(edge_bg) = mesh.edge_bind_group.as_ref() else {
-                continue;
-            };
-            let Some(batch_bg) = batch.bind_group.as_ref() else {
-                continue;
-            };
-            pass.set_bind_group(1, batch_bg.as_ref(), &[]);
-            pass.set_bind_group(2, edge_bg.as_ref(), &[]);
-            pass.draw(0..mesh.edge_count * 6, 0..batch.count);
-            stats.edge_draw_calls += 1;
-        }
-    }
-
-    fn drawable<'a>(
-        &'a self,
-        id: usize,
-        batch: &'a GpuBatch,
-    ) -> Option<(&'a GpuMesh, &'a wgpu::BindGroup)> {
-        if batch.count == 0 {
-            return None;
-        }
-        let mesh = self.gpu_meshes.get(id).and_then(|m| m.as_ref())?;
-        let bind_group = batch.bind_group.as_ref()?;
-        Some((mesh, bind_group.as_ref()))
-    }
 }

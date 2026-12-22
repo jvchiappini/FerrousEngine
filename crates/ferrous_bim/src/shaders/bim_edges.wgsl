@@ -11,6 +11,7 @@ struct Camera {
     light_color: vec4<f32>,
     ambient: vec4<f32>,
     params: vec4<f32>,
+    selection: vec4<u32>,
     clip_planes: array<vec4<f32>, 8>,
 };
 @group(0) @binding(0) var<uniform> camera: Camera;
@@ -32,12 +33,14 @@ struct Edge {
 struct VsOut {
     @builtin(position) clip_pos: vec4<f32>,
     @location(0) color: vec4<f32>,
+    @location(1) @interpolate(flat) ids: vec2<u32>,
 };
 
-fn hidden(out_color: vec4<f32>) -> VsOut {
+fn hidden(out_color: vec4<f32>, ids: vec2<u32>) -> VsOut {
     var out: VsOut;
     out.clip_pos = vec4<f32>(0.0, 0.0, 2.0, 1.0);
     out.color = out_color;
+    out.ids = ids;
     return out;
 }
 
@@ -49,11 +52,11 @@ fn vs_main(
     let inst = instances[instance_index];
     let edge_count = arrayLength(&edges);
     if ((inst.ids.z & 1u) == 0u || edge_count == 0u) {
-        return hidden(inst.color);
+        return hidden(inst.color, inst.ids.xy);
     }
     let edge_index = vertex_index / 6u;
     if (edge_index >= edge_count) {
-        return hidden(inst.color);
+        return hidden(inst.color, inst.ids.xy);
     }
     let edge = edges[edge_index];
     var world_a = (inst.model * vec4<f32>(edge.a.xyz, 1.0)).xyz;
@@ -67,7 +70,7 @@ fn vs_main(
         let da = dot(plane.xyz, world_a) - plane.w;
         let db = dot(plane.xyz, world_b) - plane.w;
         if (da > 0.0 && db > 0.0) {
-            return hidden(inst.color);
+            return hidden(inst.color, inst.ids.xy);
         } else if (da > 0.0) {
             let t = da / (da - db);
             world_a = mix(world_a, world_b, t);
@@ -80,7 +83,7 @@ fn vs_main(
     var clip_b = camera.view_proj * vec4<f32>(world_b, 1.0);
     let eps = 0.001;
     if (clip_a.w < eps && clip_b.w < eps) {
-        return hidden(inst.color);
+        return hidden(inst.color, inst.ids.xy);
     }
     if (clip_a.w < eps) {
         let t = (eps - clip_a.w) / (clip_b.w - clip_a.w);
@@ -134,11 +137,20 @@ fn vs_main(
     var out: VsOut;
     out.clip_pos = clip_out;
     out.color = inst.color;
+    out.ids = inst.ids.xy;
     return out;
 }
 
 @fragment
 fn fs_main(input: VsOut) -> @location(0) vec4<f32> {
+    let is_selected = input.ids.x == camera.selection.x && input.ids.y == camera.selection.y;
+    let is_hovered = input.ids.x == camera.selection.z && input.ids.y == camera.selection.w;
+    if (is_selected) {
+        return vec4<f32>(0.35, 0.75, 1.0, 1.0);
+    }
+    if (is_hovered) {
+        return vec4<f32>(1.0, 0.65, 0.18, 1.0);
+    }
     let dark = mix(input.color.rgb * 0.22, vec3<f32>(0.015, 0.018, 0.022), 0.35);
     return vec4<f32>(dark, 1.0);
 }

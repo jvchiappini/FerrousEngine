@@ -9,6 +9,7 @@ struct Camera {
     light_color: vec4<f32>,
     ambient: vec4<f32>,
     params: vec4<f32>,
+    selection: vec4<u32>,
     clip_planes: array<vec4<f32>, 8>,
 };
 @group(0) @binding(0) var<uniform> camera: Camera;
@@ -33,6 +34,7 @@ struct VsOut {
     @location(1) world_normal: vec3<f32>,
     @location(2) color: vec4<f32>,
     @location(3) params: vec4<f32>,
+    @location(4) @interpolate(flat) ids: vec2<u32>,
 };
 
 @vertex
@@ -46,6 +48,7 @@ fn vs_main(input: VsIn) -> VsOut {
         out.world_normal = vec3<f32>(0.0, 1.0, 0.0);
         out.color = vec4<f32>(0.0);
         out.params = vec4<f32>(0.0);
+        out.ids = vec2<u32>(0u, 0u);
         return out;
     }
     let world = inst.model * vec4<f32>(input.position, 1.0);
@@ -59,6 +62,7 @@ fn vs_main(input: VsIn) -> VsOut {
     out.world_normal = normalize(normal_mat * input.normal);
     out.color = inst.color;
     out.params = inst.params;
+    out.ids = inst.ids.xy;
     return out;
 }
 
@@ -101,7 +105,14 @@ fn fs_main(input: VsOut) -> @location(0) vec4<f32> {
     let diffuse = albedo * (1.0 - metallic) * n_dot_l * camera.light_color.rgb / 3.14159265;
     let hemisphere = 0.55 + 0.45 * n.y;
     let ambient = camera.ambient.rgb * camera.ambient.a * albedo * hemisphere;
-    let lit = ambient + diffuse + spec * n_dot_l * camera.light_color.rgb + albedo * emissive;
+    var lit = ambient + diffuse + spec * n_dot_l * camera.light_color.rgb + albedo * emissive;
+    let is_selected = input.ids.x == camera.selection.x && input.ids.y == camera.selection.y;
+    let is_hovered = input.ids.x == camera.selection.z && input.ids.y == camera.selection.w;
+    if (is_selected) {
+        lit = mix(lit, vec3<f32>(0.10, 0.35, 0.95), 0.55) + vec3<f32>(0.04, 0.10, 0.22);
+    } else if (is_hovered) {
+        lit = mix(lit, vec3<f32>(1.0, 0.60, 0.16), 0.45) + vec3<f32>(0.08, 0.04, 0.0);
+    }
     let out_color = aces(lit);
     return vec4<f32>(out_color, input.color.a);
 }

@@ -211,7 +211,7 @@ pub struct BimInstance {
     pub color: [f32; 4],
     /// x = metallic, y = roughness, z = emissive strength, w = reserved.
     pub params: [f32; 4],
-    /// [id low, id high, flags, material index].
+    /// [id low, id high, flags, 1-based pick index].
     pub ids: [u32; 4],
 }
 

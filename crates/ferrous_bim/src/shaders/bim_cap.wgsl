@@ -11,6 +11,7 @@ struct Camera {
     light_color: vec4<f32>,
     ambient: vec4<f32>,
     params: vec4<f32>,
+    selection: vec4<u32>,
     clip_planes: array<vec4<f32>, 8>,
 };
 @group(0) @binding(0) var<uniform> camera: Camera;

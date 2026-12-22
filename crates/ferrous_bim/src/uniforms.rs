@@ -50,6 +50,7 @@ pub struct CameraUniform {
     pub light_color: [f32; 4],
     pub ambient: [f32; 4],
     pub params: [f32; 4],
+    pub selection: [u32; 4],
     pub clip_planes: [[f32; 4]; MAX_CLIP_PLANES],
 }
 
@@ -94,6 +95,7 @@ impl CameraUniform {
                 lighting.ambient_intensity,
             ],
             params: [width as f32, height as f32, 0.0, 0.0],
+            selection: [0; 4],
             clip_planes: [[0.0; 4]; MAX_CLIP_PLANES],
         }
     }

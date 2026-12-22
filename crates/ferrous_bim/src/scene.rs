@@ -294,6 +294,15 @@ impl BimScene {
         true
     }
 
+    /// Maps a 1-based id-buffer pick value back to the element id. Pick 0 is
+    /// background.
+    pub fn element_id_by_pick(&self, pick: u32) -> Option<u64> {
+        if pick == 0 {
+            return None;
+        }
+        self.elements.get((pick - 1) as usize).map(|e| e.id)
+    }
+
     pub fn element(&self, id: u64) -> Option<&BimElement> {
         self.index_by_id
             .get(&id)
@@ -377,7 +386,7 @@ impl BimScene {
                 element.id as u32,
                 (element.id >> 32) as u32,
                 flags,
-                element.material,
+                (index + 1) as u32,
             ],
         }
     }
@@ -410,7 +419,6 @@ impl std::fmt::Display for BimError {
 }
 
 impl std::error::Error for BimError {}
-
 #[cfg(test)]
 mod tests {
     use super::*;
