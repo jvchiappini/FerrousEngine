@@ -81,6 +81,10 @@ fn wood(p: vec3<f32>, prim: Prim, n: vec3<f32>) -> Surface {
     c = mix(c, c * vec3<f32>(0.72, 0.70, 0.68), damp * 0.55);
     let grout = smoothstep(0.24, 0.50, fbm(p * 9.0 + vec3<f32>(s, 0.0, 0.0), 6, 9.0)) * smoothstep(-0.25, 0.35, detail(p * 95.0, 95.0) + 0.6 * detail(p * 260.0, 260.0));
     c = mix(c, vec3<f32>(0.47, 0.455, 0.43), grout * 0.38);
+    // Saw marks across the board and grime gathered along its edges.
+    let saw = detail(vec3<f32>(u * 260.0 + 2.0 * noise(vec3<f32>(v * 9.0, s, 0.0)), v * 7.0, s), 260.0);
+    c *= 1.0 + 0.05 * saw;
+    c *= 1.0 - 0.38 * smoothstep(half - 0.007, half, abs(v) + 0.002 * detail(p * 170.0, 170.0));
     if (abs(select(n.x, n.y, along_y)) > 0.7) {
         c = mix(early, dark, smoothstep(0.4, 0.9, fract(r / RING))) * 0.74 * (1.0 + 0.1 * detail(p * 900.0, 900.0));
     }
@@ -120,6 +124,8 @@ fn bubbles(p: vec3<f32>, n: vec3<f32>, scale: f32, th: f32) -> f32 {
 }
 fn concrete(p: vec3<f32>, n: vec3<f32>) -> Surface {
     var c = vec3<f32>(0.475, 0.465, 0.445) * (1.0 + 0.26 * fbm(p * 2.2, 5, 2.2) + 0.13 * fbm(p * 17.0, 4, 17.0) + 0.06 * detail(p * 520.0, 520.0));
+    let side = 1.0 - abs(n.z);
+    c *= 1.0 + 0.045 * side * detail(vec3<f32>(p.x * 3.0, p.y * 3.0, p.z * 95.0), 95.0) - 0.05 * smoothstep(0.1, 0.5, fbm(p * vec3<f32>(5.0, 5.0, 1.2), 4, 5.0));
     c *= 1.0 - 0.55 * min(bubbles(p, n, 46.0, 0.17) + bubbles(p, n, 120.0, 0.20), 1.0);
     return Surface(c, 0.74, 0.0, bump(n, p, 0.0006, 0.00012, CONCRETE, 0.0, 0.0), 0.035);
 }
@@ -133,12 +139,15 @@ fn surface(prim: Prim, h: Hit, p: vec3<f32>) -> Surface {
             let d = 0.55 * fbm(p * 3.3, 7, 3.3) + 0.75 * fbm(p * vec3<f32>(9.0, 31.0, 31.0), 5, 31.0) + 0.10 * detail(p * 160.0, 160.0);
             let scratch = smoothstep(0.55, 0.72, detail(p * vec3<f32>(18.0, 420.0, 300.0), 420.0)) * smoothstep(0.0, 0.4, noise(p * 4.0));
             let dust = smoothstep(-0.12, 0.45, d) * (0.35 + 0.65 * max(n.z, 0.0));
-            let c = mix(vec3<f32>(0.150, 0.160, 0.170), vec3<f32>(0.46, 0.445, 0.42), dust * 0.42 + scratch * 0.10);
-            return Surface(c, 0.36 + 0.35 * dust, 0.0, bump(n, p, 0.0006, 0.00006, PAN, 0.0, 0.0), 0.045);
+            let speck = smoothstep(0.35, 0.60, detail(p * 330.0, 330.0)) * smoothstep(0.0, 0.35, d);
+            let c = mix(vec3<f32>(0.165, 0.175, 0.185), vec3<f32>(0.46, 0.445, 0.42), dust * 0.20 + scratch * 0.13 + speck * 0.18);
+            return Surface(c, 0.38 + 0.26 * dust, 0.0, bump(n, p, 0.0006, 0.00006, PAN, 0.0, 0.0), 0.045);
         }
         case STEEL: {
             let r = smoothstep(-0.10, 0.42, fbm(p * 16.0, 4, 16.0) + 0.25 * detail(p * 240.0, 240.0));
-            let c = mix(vec3<f32>(0.30, 0.29, 0.285), vec3<f32>(0.27, 0.125, 0.055), r * 0.80);
+            let flake = 0.5 + 0.5 * detail(p * 900.0, 900.0);
+            let rust = mix(vec3<f32>(0.21, 0.085, 0.035), vec3<f32>(0.40, 0.185, 0.075), flake);
+            let c = mix(vec3<f32>(0.30, 0.29, 0.285), rust, r * 0.80);
             return Surface(c, 0.40 + 0.35 * r, 1.0 - r * 0.85, bump(n, p, 0.0004, 0.00005, STEEL, 0.0, 0.0), 0.04);
         }
         case WIRE_STEEL: { return Surface(vec3<f32>(0.16, 0.15, 0.145), 0.45, 0.8, n, 0.04); }

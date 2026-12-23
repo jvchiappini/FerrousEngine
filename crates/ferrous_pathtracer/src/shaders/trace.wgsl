@@ -112,7 +112,12 @@ fn fs_trace(@builtin(position) pos: vec4<f32>) -> Out {
     let jitter = vec2<f32>(rand(), rand());
     let ndc = (vec2<f32>(pixel) + jitter) / vec2<f32>(frame.right.w, frame.up.w) * 2.0 - 1.0;
     let d = normalize(frame.forward.xyz + frame.right.xyz * (ndc.x * frame.eye.w) - frame.up.xyz * (ndc.y * frame.eye.w * frame.forward.w));
-    let s = light_path(frame.eye.xyz, d);
+    // Real lenses are not points: what is far from the focus softens a little.
+    let r = frame.lens.x * sqrt(rand());
+    let turn = 2.0 * PI * rand();
+    let shift = frame.right.xyz * (r * cos(turn)) + frame.up.xyz * (r * sin(turn));
+    let focus = d * (frame.lens.y / max(dot(d, frame.forward.xyz), 1e-3));
+    let s = light_path(frame.eye.xyz + shift, normalize(focus - shift));
     let at = vec2<i32>(pixel);
     let k = 1.0 / f32(frame.counts.x + 1u);
     var o: Out;

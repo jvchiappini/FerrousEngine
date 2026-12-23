@@ -13,14 +13,16 @@ const eye = () => [target[0] + far * Math.cos(tilt) * Math.cos(yaw), target[1] +
 const size = () => [Math.round(innerWidth * scale), Math.round(innerHeight * scale)];
 function loop(now) {
   running = tracer.frame(now);
-  if (!running && save) { // same task as the last draw, so the canvas still holds it
-    save = false;
-    canvas.toBlob((b) => { const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = "losa.png"; a.click(); });
-  }
+  if (!running && save) { save = false; download(); }
   const seconds = ((now - start) / 1000).toFixed(1);
   $("info").textContent = `${tracer.adapter} · ${tracer.samples}/${samples} pasadas · ${seconds} s` + (running ? "" : " · terminado");
   document.title = running ? "Calculando" : "Terminado";
   if (running) requestAnimationFrame(loop);
+}
+async function download() {
+  const c = Object.assign(document.createElement("canvas"), { width: canvas.width, height: canvas.height });
+  c.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(await tracer.pixels()), c.width), 0, 0);
+  c.toBlob((b) => { const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = "losa.png"; a.click(); });
 }
 function wake() { start = performance.now(); if (!running) { running = true; requestAnimationFrame(loop); } }
 function look() { tracer.setView(eye(), target, 30); wake(); }
@@ -42,5 +44,5 @@ for (const [id, name] of Object.entries({ ...parts, 3: "Barras de abajo", 4: "Ba
 }
 $("swap").textContent = slab ? "Ver el encofrado" : "Ver la losa";
 $("swap").onclick = () => { location.search = slab ? "" : "?losa"; };
-$("save").onclick = () => { save = true; tracer.setQuality(samples, 6); wake(); };
+$("save").onclick = () => { if (running) save = true; else download(); };
 </script></html>

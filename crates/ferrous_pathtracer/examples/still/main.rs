@@ -24,12 +24,12 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     let number = |i: usize| args[i].parse::<u32>().expect("number");
     let (name, size, samples) = (args[1].as_str(), (number(2), number(3)), number(4));
-    let view = |eye, target, fov_x_degrees| View { eye, target, fov_x_degrees };
+    let view = |eye, target, fov_x_degrees, lens_radius| View { eye, target, fov_x_degrees, lens_radius };
     let (mut scene, view, sun, floor) = match name {
-        "formwork" => (scenes::formwork(), view(vec3(-2.75, 4.05, 2.75), vec3(1.12, 0.74, 0.04), 29.5), vec3(-0.35, -0.62, 0.80), Some(-0.0262)),
-        "detail" => (scenes::formwork(), view(vec3(-0.55, 2.55, 1.15), vec3(0.80, 1.30, 0.10), 35.0), vec3(-0.35, -0.62, 0.80), Some(-0.0262)),
-        "slab" => (scenes::slab(), view(vec3(-2.7, 3.85, 2.45), vec3(1.17, 0.76, 0.12), 27.0), vec3(-0.50, -0.45, 0.80), Some(0.0)),
-        _ => (scenes::slab(), view(vec3(-2.9, 3.35, -1.35), vec3(1.12, 0.80, 0.16), 29.0), vec3(-0.75, 0.50, -0.22), None),
+        "formwork" => (scenes::formwork(), view(vec3(-2.75, 4.05, 2.75), vec3(1.08, 0.74, 0.02), 32.5, 0.004), vec3(-0.35, -0.62, 0.80), Some(-0.0262)),
+        "detail" => (scenes::formwork(), view(vec3(-0.55, 2.55, 1.15), vec3(0.62, 1.42, 0.08), 35.0, 0.006), vec3(-0.35, -0.62, 0.80), Some(-0.0262)),
+        "slab" => (scenes::slab(), view(vec3(-2.7, 3.85, 2.45), vec3(1.14, 0.76, 0.10), 31.5, 0.004), vec3(-0.50, -0.45, 0.80), Some(0.0)),
+        _ => (scenes::slab(), view(vec3(-2.9, 3.35, -1.35), vec3(1.08, 0.80, 0.16), 29.5, 0.0), vec3(-0.75, 0.50, -0.22), None),
     };
     if let Some(z) = floor {
         scene.on_layer(FLOOR).floor(z);

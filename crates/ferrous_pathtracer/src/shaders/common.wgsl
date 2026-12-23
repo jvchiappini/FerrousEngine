@@ -8,6 +8,7 @@ struct Frame {
     sun_dir: vec4<f32>,    // xyz (unit), angular radius
     sun_color: vec4<f32>,  // rgb, background level
     sky: vec4<f32>,        // sky level, softbox level, light from below, unused
+    lens: vec4<f32>,       // lens radius, distance in focus, unused
     counts: vec4<u32>,     // sample index, max bounces, node count, primitive base texel
 };
 @group(0) @binding(0) var<uniform> frame: Frame;

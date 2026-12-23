@@ -75,6 +75,7 @@ struct Frame {
     sun_dir: [f32; 4],
     sun_color: [f32; 4],
     sky: [f32; 4],
+    lens: [f32; 4],
     counts: [u32; 4],
 }
 
@@ -258,6 +259,7 @@ impl PathTracer {
             sun_dir: with(look.sun_direction.normalize_or(Vec3::Z), look.sun_radius),
             sun_color: with(look.sun_color, look.background),
             sky: Vec4::new(look.sky_level, look.softbox_level, look.under_shade, 0.0).to_array(),
+            lens: [self.view.lens_radius, self.view.eye.distance(self.view.target), 0.0, 0.0],
             counts: [self.sample, self.quality.bounces, self.scene_counts[0], self.scene_counts[1]],
         };
         group(device, &self.pipelines.scene, Some(bytemuck::bytes_of(&frame)), &[&self.scene_view])

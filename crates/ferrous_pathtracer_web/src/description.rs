@@ -80,7 +80,7 @@ pub fn scene(json: &str) -> Result<PathScene, String> {
 
 pub fn view(eye: &[f32], target: &[f32], fov_x_degrees: f32) -> Result<View, String> {
     let point = |v: &[f32]| <[f32; 3]>::try_from(v).map(Vec3::from).map_err(|_| "a point needs 3 numbers".to_string());
-    Ok(View { eye: point(eye)?, target: point(target)?, fov_x_degrees })
+    Ok(View { eye: point(eye)?, target: point(target)?, fov_x_degrees, lens_radius: 0.0 })
 }
 
 #[cfg(test)]

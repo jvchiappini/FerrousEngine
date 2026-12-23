@@ -5,6 +5,7 @@
 
 mod description;
 mod pace;
+mod snapshot;
 #[cfg(feature = "demo")]
 #[path = "../../ferrous_pathtracer/examples/still/scenes.rs"]
 mod scenes;
@@ -94,6 +95,11 @@ impl PathTracerCanvas {
         target.present();
         self.shown = progress.samples;
         Ok(!progress.finished)
+    }
+
+    /// RGBA bytes of the current picture, `width * height * 4`.
+    pub async fn pixels(&self) -> Result<Vec<u8>, JsError> {
+        snapshot::read(&self.device, &self.queue, &self.tracer, self.config.format, (self.config.width, self.config.height)).await.map_err(error)
     }
 
     #[wasm_bindgen(js_name = setView)]

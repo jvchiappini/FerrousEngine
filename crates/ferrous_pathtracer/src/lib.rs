@@ -24,6 +24,8 @@ pub struct View {
     pub eye: glam::Vec3,
     pub target: glam::Vec3,
     pub fov_x_degrees: f32,
+    /// Metres; 0 keeps everything sharp. The target is always in focus.
+    pub lens_radius: f32,
 }
 
 impl View {
