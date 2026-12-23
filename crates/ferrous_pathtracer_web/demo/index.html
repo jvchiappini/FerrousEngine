@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Trazador de luz</title>
+<style>body{margin:0;background:#f0f0f0;font:15px system-ui;color:#16181b}canvas{display:block;width:100vw;height:100vh;touch-action:none;cursor:grab}
+#bar{position:fixed;left:16px;bottom:16px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}button{font:inherit;padding:10px 14px;border:1.5px solid #16181b;background:#fff;border-radius:6px;cursor:pointer}button:hover{background:#ffe9e7}#parts{position:fixed;right:16px;top:16px;background:#fffd;padding:12px 14px;border-radius:6px}#parts summary{cursor:pointer;min-height:28px;font-weight:600}#parts label{display:flex;gap:10px;align-items:center;min-height:32px;cursor:pointer}#parts input{width:18px;height:18px;accent-color:#d42a1e}#info{background:#fffd;padding:10px 14px;border-radius:6px}</style>
+<canvas id="c"></canvas><details id="parts"><summary>Partes</summary></details><div id="bar"><button id="swap">Ver la losa</button><button id="save">Guardar imagen</button><span id="info">Abriendo…</span></div>
+<script type="module">
+import init, { PathTracerCanvas } from "./pkg/ferrous_pathtracer_web.js";
+const $ = (id) => document.getElementById(id), query = new URLSearchParams(location.search);
+const slab = query.has("losa"), samples = +(query.get("s") ?? 256), scale = +(query.get("e") ?? Math.min(devicePixelRatio, 1.5));
+let yaw = 2.28, tilt = 0.52, far = 5.7, tracer, running = false, start = 0, save = false;
+const target = [1.12, 0.76, 0.06], canvas = $("c");
+const eye = () => [target[0] + far * Math.cos(tilt) * Math.cos(yaw), target[1] + far * Math.cos(tilt) * Math.sin(yaw), target[2] + far * Math.sin(tilt)];
+const size = () => [Math.round(innerWidth * scale), Math.round(innerHeight * scale)];
+function loop(now) {
+  running = tracer.frame(now);
+  if (!running && save) { // same task as the last draw, so the canvas still holds it
+    save = false;
+    canvas.toBlob((b) => { const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = "losa.png"; a.click(); });
+  }
+  const seconds = ((now - start) / 1000).toFixed(1);
+  $("info").textContent = `${tracer.adapter} · ${tracer.samples}/${samples} pasadas · ${seconds} s` + (running ? "" : " · terminado");
+  document.title = running ? "Calculando" : "Terminado";
+  if (running) requestAnimationFrame(loop);
+}
+function wake() { start = performance.now(); if (!running) { running = true; requestAnimationFrame(loop); } }
+function look() { tracer.setView(eye(), target, 30); wake(); }
+try {
+  await init();
+  [canvas.width, canvas.height] = size();
+  tracer = await PathTracerCanvas.demo(canvas, slab, eye(), target, 30);
+  tracer.setQuality(samples, 6); wake();
+} catch (e) { $("info").textContent = "No se pudo abrir: " + e.message; document.title = "Error"; throw e; }
+canvas.onpointermove = (e) => { if (!e.buttons) return; yaw -= e.movementX * 0.005; tilt = Math.min(1.5, Math.max(0.05, tilt + e.movementY * 0.005)); look(); };
+canvas.onwheel = (e) => { e.preventDefault(); far = Math.min(12, Math.max(0.6, far * Math.exp(e.deltaY * 0.001))); look(); };
+onresize = () => { [canvas.width, canvas.height] = size(); tracer.resize(canvas.width, canvas.height); wake(); };
+$("parts").open = innerWidth > 700;
+const parts = slab ? { 0: "Hormigón" } : { 1: "Encofrado", 2: "Cajones" };
+for (const [id, name] of Object.entries({ ...parts, 3: "Barras de abajo", 4: "Barras de arriba", 5: "Barras cruzadas", 6: "Alambres y separadores" })) {
+  const box = Object.assign(document.createElement("input"), { type: "checkbox", checked: true }), row = document.createElement("label");
+  box.onchange = () => { tracer.setLayer(+id, box.checked); wake(); };
+  row.append(box, name); $("parts").append(row);
+}
+$("swap").textContent = slab ? "Ver el encofrado" : "Ver la losa";
+$("swap").onclick = () => { location.search = slab ? "" : "?losa"; };
+$("save").onclick = () => { save = true; tracer.setQuality(samples, 6); wake(); };
+</script></html>

@@ -1,0 +1,14 @@
+[package]
+name = "ferrous_pathtracer"
+version = "0.1.0"
+edition = "2021"
+description = "Progressive GPU path tracer with procedural construction materials"
+
+[dependencies]
+wgpu = { workspace = true }
+glam = { workspace = true }
+bytemuck = { version = "1.21", features = ["derive"] }
+
+[dev-dependencies]
+pollster = { workspace = true }
+naga = { version = "23.1", features = ["wgsl-in", "glsl-out"] }
