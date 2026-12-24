@@ -8,7 +8,10 @@
    → luz → formas y materiales → base. El dibujo no depende de los paneles.
 4. **El motor es general.** Hormigón, madera, barras, losas y zapatas viven en el
    repositorio de KONCRETA; acá solo se ofrece cómo registrarlos.
-5. **Solo lo que KONCRETA necesita ahora**, hecho modular.
+5. **Solo lo que KONCRETA necesita ahora**, hecho modular. Hoy: el visor de cada
+   elemento (armado, encofrado, bulbo). Después, el mismo visor en el Core Viewer.
+   **Web y escritorio con el mismo código:** lo propio de cada uno queda en el módulo
+   de entrada (`ferrous_web`, `ferrous_engine`), nunca en dibujo, luz o formas.
 6. **Mirar y girar** usa el dibujo 3D existente (`ferrous_renderer`, `ferrous_bim`).
    El trazador (`ferrous_pathtracer`) solo calcula la luz guardada y la imagen final.
 7. **Nada más lento ni con peor imagen:** cada cambio de dibujo trae la medición y
