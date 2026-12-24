@@ -10,16 +10,16 @@
 //! using the error codes in `viewer.d.ts`.
 //!
 //! `description` and `build_scene` are pure data modules covered by native
-//! tests; `web` holds the wasm-bindgen surface.
+//! tests; `browser` holds the wasm-bindgen surface.
 
+#[cfg(target_arch = "wasm32")]
+mod browser;
 #[cfg(any(target_arch = "wasm32", test))]
 mod build_scene;
 #[cfg(any(target_arch = "wasm32", test))]
 mod description;
-#[cfg(target_arch = "wasm32")]
-mod web;
 
+#[cfg(target_arch = "wasm32")]
+pub use browser::{create, Viewer};
 #[cfg(any(target_arch = "wasm32", test))]
 pub use description::{Description, MaterialDesc, PieceDesc, ShapeDesc};
-#[cfg(target_arch = "wasm32")]
-pub use web::{create, Viewer};
