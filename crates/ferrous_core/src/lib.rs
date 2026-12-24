@@ -77,6 +77,9 @@ pub mod metrics;
 /// Uniform-grid spatial index shared by UI routing and scene picking.
 pub mod spatial;
 
+/// General swept-circle (tube) mesh generator shared by 3D and BIM.
+pub mod sweep;
+
 /// Process startup tracing (marks, spans, table and JSON reports).
 pub mod startup;
 

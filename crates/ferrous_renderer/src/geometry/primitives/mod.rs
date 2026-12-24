@@ -8,6 +8,7 @@ pub mod shapes2d;
 pub mod sphere;
 pub mod text3d;
 pub mod torus;
+pub mod tube;
 
 pub use capsule::capsule;
 pub use circle::{circle, ring};
@@ -15,7 +16,8 @@ pub use cube::cube;
 pub use cylinder::cylinder;
 pub use plane::plane;
 pub use quad::quad;
-pub use shapes2d::{circle_2d, rect_2d, line_2d};
+pub use shapes2d::{circle_2d, line_2d, rect_2d};
 pub use sphere::sphere;
 pub use text3d::Text3dBuilder;
 pub use torus::torus;
+pub use tube::{tube, TubeParams};

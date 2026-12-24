@@ -1,10 +1,10 @@
+use glam;
 /// A drawable GPU mesh — a pair of vertex/index buffers plus the index count.
 ///
 /// Meshes are cheaply cloneable because the underlying buffers are `Arc`-
 /// wrapped.  Creating a second handle to a mesh does **not** copy GPU memory.
 use std::sync::Arc;
 use wgpu;
-use glam;
 
 #[derive(Clone)]
 pub struct Mesh {
@@ -42,7 +42,15 @@ impl Mesh {
         rings: u32,
         open_ended: bool,
     ) -> Self {
-        super::primitives::cylinder(device, radius_top, radius_bottom, height, segments, rings, open_ended)
+        super::primitives::cylinder(
+            device,
+            radius_top,
+            radius_bottom,
+            height,
+            segments,
+            rings,
+            open_ended,
+        )
     }
 
     /// Torus (donut) — full circle arc.
@@ -53,11 +61,24 @@ impl Mesh {
         radial_segments: u32,
         tubular_segments: u32,
     ) -> Self {
-        super::primitives::torus(device, radius, tube, radial_segments, tubular_segments, std::f32::consts::TAU)
+        super::primitives::torus(
+            device,
+            radius,
+            tube,
+            radial_segments,
+            tubular_segments,
+            std::f32::consts::TAU,
+        )
     }
 
     /// Subdivided flat plane in the XZ plane (Y = 0).
-    pub fn plane(device: &wgpu::Device, width: f32, height: f32, width_segs: u32, height_segs: u32) -> Self {
+    pub fn plane(
+        device: &wgpu::Device,
+        width: f32,
+        height: f32,
+        width_segs: u32,
+        height_segs: u32,
+    ) -> Self {
         super::primitives::plane(device, width, height, width_segs, height_segs)
     }
 
@@ -72,8 +93,23 @@ impl Mesh {
     }
 
     /// Ring (annulus) in the XZ plane.
-    pub fn ring(device: &wgpu::Device, inner_radius: f32, outer_radius: f32, segments: u32, rings: u32) -> Self {
+    pub fn ring(
+        device: &wgpu::Device,
+        inner_radius: f32,
+        outer_radius: f32,
+        segments: u32,
+        rings: u32,
+    ) -> Self {
         super::primitives::ring(device, inner_radius, outer_radius, segments, rings)
+    }
+
+    /// Tube swept along a 3D polyline with rounded bends and optional caps.
+    pub fn tube(
+        device: &wgpu::Device,
+        points: &[glam::Vec3],
+        params: &super::primitives::TubeParams,
+    ) -> Self {
+        super::primitives::tube(device, points, params)
     }
 
     /// A zero-vertex placeholder mesh — useful before real geometry is ready.

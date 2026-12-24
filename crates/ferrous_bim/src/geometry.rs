@@ -169,6 +169,22 @@ impl BimMesh {
         out
     }
 
+    /// Sweeps a circle along a 3D polyline with rounded bends and caps.
+    pub fn tube(points: &[Vec3], params: &ferrous_core::sweep::TubeParams) -> Self {
+        let mesh = ferrous_core::sweep::tube(points, params);
+        Self {
+            vertices: mesh
+                .vertices
+                .iter()
+                .map(|v| BimVertex {
+                    position: v.position,
+                    normal: v.normal,
+                })
+                .collect(),
+            indices: mesh.indices,
+        }
+    }
+
     /// Unit cube edge endpoints (12 edges × 2 vertices) for the edge pass.
     pub fn unit_box_edges() -> Vec<[f32; 3]> {
         let c = [
