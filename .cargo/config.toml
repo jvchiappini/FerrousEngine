@@ -2,3 +2,11 @@
 rustflags = [
     "-C", "link-arg=-zstack-size=4194304", # 4MB stack (default is often 64KB-1MB)
 ]
+
+# Sin símbolos de depuración: cada ejecutable de prueba pesaba 230 MB. Para
+# depurar con líneas: CARGO_PROFILE_DEV_DEBUG=line-tables-only.
+[profile.dev]
+debug = 0
+
+[profile.test]
+debug = 0
