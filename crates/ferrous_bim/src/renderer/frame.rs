@@ -1,12 +1,7 @@
 use super::*;
 
 impl BimRenderer {
-    fn update_dirty_from_inputs(
-        &mut self,
-        scene: &BimScene,
-        camera: &Camera,
-        clear: wgpu::Color,
-    ) {
+    fn update_dirty_from_inputs(&mut self, scene: &BimScene, camera: &Camera, clear: wgpu::Color) {
         if scene.revision() != self.last_scene_revision {
             self.last_scene_revision = scene.revision();
             self.shadow_dirty = true;
@@ -110,7 +105,6 @@ impl BimRenderer {
                     &entry.mesh,
                     entry.revision,
                     &format!("BIM mesh {id}"),
-                    &self.edge_layout,
                 );
                 self.uploaded_revisions[id] = entry.revision;
             }
@@ -119,9 +113,8 @@ impl BimRenderer {
         let mut stats = BatchUploadStats::default();
         let device = self.device.clone();
         let queue = self.queue.clone();
-        let layout = &self.instance_layout;
         for (id, batch) in scene.batches_mut().iter_mut().enumerate() {
-            self.gpu_batches[id].sync(&device, &queue, layout, batch, &mut stats);
+            self.gpu_batches[id].sync(&device, &queue, batch, &mut stats);
         }
         stats
     }
@@ -151,6 +144,4 @@ impl BimRenderer {
         self.queue
             .write_buffer(&self.camera_buffer, 0, bytemuck::bytes_of(&uniform));
     }
-
-
 }

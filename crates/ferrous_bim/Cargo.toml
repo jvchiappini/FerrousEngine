@@ -20,4 +20,5 @@ ferrous_renderer = { path = "../ferrous_renderer" }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 ferrous_core = { path = "../ferrous_core", features = ["ecs", "gpu"] }
+naga = { version = "23.1", features = ["wgsl-in", "glsl-out"] }
 png = "0.17"

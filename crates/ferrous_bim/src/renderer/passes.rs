@@ -24,11 +24,11 @@ impl BimRenderer {
         });
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.camera_bind_group, &[]);
-        pass.set_bind_group(2, &self.shadow_bind_group, &[]);
+        pass.set_bind_group(1, &self.shadow_bind_group, &[]);
         for (id, batch) in self.gpu_batches.iter().enumerate() {
-            if let Some((mesh, bind_group)) = self.drawable(id, batch) {
-                pass.set_bind_group(1, bind_group, &[]);
+            if let Some((mesh, instance_buffer)) = self.drawable(id, batch) {
                 pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
+                pass.set_vertex_buffer(1, instance_buffer.slice(..));
                 pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..mesh.index_count, 0, 0..batch.count);
                 stats.draw_calls += 1;
@@ -38,11 +38,7 @@ impl BimRenderer {
         }
     }
 
-    pub(super) fn encode_id(
-        &self,
-        encoder: &mut wgpu::CommandEncoder,
-        stats: &mut BimFrameStats,
-    ) {
+    pub(super) fn encode_id(&self, encoder: &mut wgpu::CommandEncoder, stats: &mut BimFrameStats) {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("BIM id pass"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -60,9 +56,9 @@ impl BimRenderer {
         pass.set_pipeline(&self.id_pipeline);
         pass.set_bind_group(0, &self.camera_bind_group, &[]);
         for (id, batch) in self.gpu_batches.iter().enumerate() {
-            if let Some((mesh, bind_group)) = self.drawable(id, batch) {
-                pass.set_bind_group(1, bind_group, &[]);
+            if let Some((mesh, instance_buffer)) = self.drawable(id, batch) {
                 pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
+                pass.set_vertex_buffer(1, instance_buffer.slice(..));
                 pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..mesh.index_count, 0, 0..batch.count);
                 stats.id_draw_calls += 1;
@@ -103,15 +99,12 @@ impl BimRenderer {
             });
             pass.set_pipeline(&self.cap_stencil_pipeline);
             pass.set_bind_group(0, &self.camera_bind_group, &[]);
-            pass.set_bind_group(2, &self.shadow_bind_group, &[]);
+            pass.set_bind_group(1, &self.shadow_bind_group, &[]);
             for (id, batch) in self.gpu_batches.iter().enumerate() {
-                if let Some((mesh, bind_group)) = self.drawable(id, batch) {
-                    pass.set_bind_group(1, bind_group, &[]);
+                if let Some((mesh, instance_buffer)) = self.drawable(id, batch) {
                     pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
-                    pass.set_index_buffer(
-                        mesh.index_buffer.slice(..),
-                        wgpu::IndexFormat::Uint32,
-                    );
+                    pass.set_vertex_buffer(1, instance_buffer.slice(..));
+                    pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
                     pass.draw_indexed(0..mesh.index_count, 0, 0..batch.count);
                 }
             }
@@ -155,15 +148,15 @@ impl BimRenderer {
             let Some(mesh) = self.gpu_meshes.get(id).and_then(|m| m.as_ref()) else {
                 continue;
             };
-            let Some(edge_bg) = mesh.edge_bind_group.as_ref() else {
+            let Some(edge_buffer) = mesh.edge_vertex_buffer.as_ref() else {
                 continue;
             };
-            let Some(batch_bg) = batch.bind_group.as_ref() else {
+            let Some(instance_buffer) = batch.buffer.as_ref() else {
                 continue;
             };
-            pass.set_bind_group(1, batch_bg.as_ref(), &[]);
-            pass.set_bind_group(2, edge_bg.as_ref(), &[]);
-            pass.draw(0..mesh.edge_count * 6, 0..batch.count);
+            pass.set_vertex_buffer(0, edge_buffer.slice(..));
+            pass.set_vertex_buffer(1, instance_buffer.slice(..));
+            pass.draw(0..mesh.edge_vertex_count, 0..batch.count);
             stats.edge_draw_calls += 1;
         }
     }
@@ -172,12 +165,12 @@ impl BimRenderer {
         &'a self,
         id: usize,
         batch: &'a GpuBatch,
-    ) -> Option<(&'a GpuMesh, &'a wgpu::BindGroup)> {
+    ) -> Option<(&'a GpuMesh, &'a wgpu::Buffer)> {
         if batch.count == 0 {
             return None;
         }
         let mesh = self.gpu_meshes.get(id).and_then(|m| m.as_ref())?;
-        let bind_group = batch.bind_group.as_ref()?;
-        Some((mesh, bind_group.as_ref()))
+        let buffer = batch.buffer.as_ref()?;
+        Some((mesh, buffer))
     }
 }

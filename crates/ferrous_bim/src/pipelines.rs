@@ -1,12 +1,12 @@
 //! Render-pipeline builders for the BIM passes.
 
-use crate::geometry::BimVertex;
+use crate::geometry::{BimInstance, BimVertex};
+use crate::gpu_mesh::BimEdgeVertex;
 
-/// Main lit PBR-lite pipeline (camera uniform + instance storage).
+/// Main lit PBR pipeline (camera uniform + shadow group, mesh + instance VBs).
 pub fn build_mesh_pipeline(
     device: &wgpu::Device,
     camera_layout: &wgpu::BindGroupLayout,
-    instance_layout: &wgpu::BindGroupLayout,
     shadow_layout: &wgpu::BindGroupLayout,
     format: wgpu::TextureFormat,
 ) -> wgpu::RenderPipeline {
@@ -16,7 +16,7 @@ pub fn build_mesh_pipeline(
     });
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("BIM mesh pipeline layout"),
-        bind_group_layouts: &[camera_layout, instance_layout, shadow_layout],
+        bind_group_layouts: &[camera_layout, shadow_layout],
         push_constant_ranges: &[],
     });
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -25,7 +25,7 @@ pub fn build_mesh_pipeline(
         vertex: wgpu::VertexState {
             module: &shader,
             entry_point: Some("vs_main"),
-            buffers: &[BimVertex::layout()],
+            buffers: &[BimVertex::layout(), BimInstance::layout()],
             compilation_options: wgpu::PipelineCompilationOptions::default(),
         },
         fragment: Some(wgpu::FragmentState {
@@ -57,12 +57,10 @@ pub fn build_mesh_pipeline(
     })
 }
 
-/// Constant-pixel-width edge pipeline (camera + instances + edges).
+/// Constant-pixel-width edge pipeline (camera + edge/instance vertex buffers).
 pub fn build_edge_pipeline(
     device: &wgpu::Device,
     camera_layout: &wgpu::BindGroupLayout,
-    instance_layout: &wgpu::BindGroupLayout,
-    edge_layout: &wgpu::BindGroupLayout,
     format: wgpu::TextureFormat,
 ) -> wgpu::RenderPipeline {
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -71,7 +69,7 @@ pub fn build_edge_pipeline(
     });
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("BIM edge pipeline layout"),
-        bind_group_layouts: &[camera_layout, instance_layout, edge_layout],
+        bind_group_layouts: &[camera_layout],
         push_constant_ranges: &[],
     });
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -80,7 +78,7 @@ pub fn build_edge_pipeline(
         vertex: wgpu::VertexState {
             module: &shader,
             entry_point: Some("vs_main"),
-            buffers: &[],
+            buffers: &[BimEdgeVertex::layout(), BimInstance::layout()],
             compilation_options: wgpu::PipelineCompilationOptions::default(),
         },
         fragment: Some(wgpu::FragmentState {
@@ -118,7 +116,6 @@ pub fn build_edge_pipeline(
 pub fn build_cap_stencil_pipeline(
     device: &wgpu::Device,
     camera_layout: &wgpu::BindGroupLayout,
-    instance_layout: &wgpu::BindGroupLayout,
     shadow_layout: &wgpu::BindGroupLayout,
     format: wgpu::TextureFormat,
 ) -> wgpu::RenderPipeline {
@@ -128,7 +125,7 @@ pub fn build_cap_stencil_pipeline(
     });
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("BIM cap stencil layout"),
-        bind_group_layouts: &[camera_layout, instance_layout, shadow_layout],
+        bind_group_layouts: &[camera_layout, shadow_layout],
         push_constant_ranges: &[],
     });
     let face = wgpu::StencilFaceState {
@@ -147,7 +144,7 @@ pub fn build_cap_stencil_pipeline(
         vertex: wgpu::VertexState {
             module: &shader,
             entry_point: Some("vs_main"),
-            buffers: &[BimVertex::layout()],
+            buffers: &[BimVertex::layout(), BimInstance::layout()],
             compilation_options: wgpu::PipelineCompilationOptions::default(),
         },
         fragment: Some(wgpu::FragmentState {
@@ -250,12 +247,11 @@ pub fn build_cap_fill_pipeline(
     })
 }
 
-/// ID pass: writes the element pick index into an `R32Uint` texture using the
-/// main depth buffer (LessEqual, no depth writes) so the visible element wins.
+/// ID pass: writes the element pick index into an `R32Uint` texture using an
+/// own depth buffer (LessEqual, no depth writes) so the visible element wins.
 pub fn build_id_pipeline(
     device: &wgpu::Device,
     camera_layout: &wgpu::BindGroupLayout,
-    instance_layout: &wgpu::BindGroupLayout,
 ) -> wgpu::RenderPipeline {
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("BIM id shader"),
@@ -263,7 +259,7 @@ pub fn build_id_pipeline(
     });
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("BIM id pipeline layout"),
-        bind_group_layouts: &[camera_layout, instance_layout],
+        bind_group_layouts: &[camera_layout],
         push_constant_ranges: &[],
     });
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -272,7 +268,7 @@ pub fn build_id_pipeline(
         vertex: wgpu::VertexState {
             module: &shader,
             entry_point: Some("vs_main"),
-            buffers: &[BimVertex::layout()],
+            buffers: &[BimVertex::layout(), BimInstance::layout()],
             compilation_options: wgpu::PipelineCompilationOptions::default(),
         },
         fragment: Some(wgpu::FragmentState {
@@ -304,12 +300,11 @@ pub fn build_id_pipeline(
     })
 }
 
-/// Directional shadow depth pipeline: same camera + instance layouts, depth
-/// only, fragment shader discards clipped geometry.
+/// Directional shadow depth pipeline: camera layout, mesh + instance VBs,
+/// depth only, fragment shader discards clipped geometry.
 pub fn build_shadow_pipeline(
     device: &wgpu::Device,
     camera_layout: &wgpu::BindGroupLayout,
-    instance_layout: &wgpu::BindGroupLayout,
 ) -> wgpu::RenderPipeline {
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("BIM shadow shader"),
@@ -317,7 +312,7 @@ pub fn build_shadow_pipeline(
     });
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("BIM shadow pipeline layout"),
-        bind_group_layouts: &[camera_layout, instance_layout],
+        bind_group_layouts: &[camera_layout],
         push_constant_ranges: &[],
     });
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -326,7 +321,7 @@ pub fn build_shadow_pipeline(
         vertex: wgpu::VertexState {
             module: &shader,
             entry_point: Some("vs_main"),
-            buffers: &[BimVertex::layout()],
+            buffers: &[BimVertex::layout(), BimInstance::layout()],
             compilation_options: wgpu::PipelineCompilationOptions::default(),
         },
         fragment: Some(wgpu::FragmentState {
@@ -352,4 +347,33 @@ pub fn build_shadow_pipeline(
         multiview: None,
         cache: None,
     })
+}
+
+/// All pipelines built for the BIM pass set.
+pub struct BimPipelines {
+    pub mesh: wgpu::RenderPipeline,
+    pub edge: wgpu::RenderPipeline,
+    pub cap_stencil: wgpu::RenderPipeline,
+    pub cap_fill: wgpu::RenderPipeline,
+    pub id: wgpu::RenderPipeline,
+    pub shadow: wgpu::RenderPipeline,
+}
+
+impl BimPipelines {
+    pub fn new(
+        device: &wgpu::Device,
+        camera_layout: &wgpu::BindGroupLayout,
+        shadow_layout: &wgpu::BindGroupLayout,
+        cap_layout: &wgpu::BindGroupLayout,
+        format: wgpu::TextureFormat,
+    ) -> Self {
+        Self {
+            mesh: build_mesh_pipeline(device, camera_layout, shadow_layout, format),
+            edge: build_edge_pipeline(device, camera_layout, format),
+            cap_stencil: build_cap_stencil_pipeline(device, camera_layout, shadow_layout, format),
+            cap_fill: build_cap_fill_pipeline(device, cap_layout, format),
+            id: build_id_pipeline(device, camera_layout),
+            shadow: build_shadow_pipeline(device, camera_layout),
+        }
+    }
 }

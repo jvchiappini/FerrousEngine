@@ -20,22 +20,6 @@ pub(crate) fn uniform_layout(
     })
 }
 
-pub(crate) fn storage_layout(device: &wgpu::Device, label: &str) -> wgpu::BindGroupLayout {
-    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some(label),
-        entries: &[wgpu::BindGroupLayoutEntry {
-            binding: 0,
-            visibility: wgpu::ShaderStages::VERTEX,
-            ty: wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Storage { read_only: true },
-                has_dynamic_offset: false,
-                min_binding_size: None,
-            },
-            count: None,
-        }],
-    })
-}
-
 pub(crate) fn depth_attachment(
     view: &wgpu::TextureView,
     clear: bool,
@@ -139,9 +123,7 @@ pub(crate) fn shadow_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     })
 }
 
-pub(crate) fn create_shadow_map(
-    device: &wgpu::Device,
-) -> (wgpu::Texture, wgpu::TextureView) {
+pub(crate) fn create_shadow_map(device: &wgpu::Device) -> (wgpu::Texture, wgpu::TextureView) {
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("BIM shadow map"),
         size: wgpu::Extent3d {

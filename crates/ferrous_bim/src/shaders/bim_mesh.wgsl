@@ -1,5 +1,7 @@
-// BIM instanced mesh shader: PBR-lite directional light + ambient, no
-// textures (one bind group pair: camera uniform + instance storage).
+// BIM instanced mesh shader: PBR (shared BRDF/tone) directional light +
+// hemisphere ambient, no textures. Instances arrive as per-instance vertex
+// attributes (locations 2..8), so no storage buffers are needed.
+// `fs_main` draws opaque/masked elements; `fs_blend` draws transparent ones.
 
 struct Camera {
     view_proj: mat4x4<f32>,
@@ -14,26 +16,24 @@ struct Camera {
 };
 @group(0) @binding(0) var<uniform> camera: Camera;
 
-struct Instance {
-    model: mat4x4<f32>,
-    color: vec4<f32>,
-    params: vec4<f32>,
-    ids: vec4<u32>,
-};
-@group(1) @binding(0) var<storage, read> instances: array<Instance>;
 struct ShadowData {
     light_view_proj: mat4x4<f32>,
     params: vec4<f32>,
 };
-@group(2) @binding(0) var<uniform> shadow: ShadowData;
-@group(2) @binding(1) var shadow_sampler: sampler_comparison;
-@group(2) @binding(2) var shadow_map: texture_depth_2d;
-
+@group(1) @binding(0) var<uniform> shadow: ShadowData;
+@group(1) @binding(1) var shadow_sampler: sampler_comparison;
+@group(1) @binding(2) var shadow_map: texture_depth_2d;
 
 struct VsIn {
     @location(0) position: vec3<f32>,
     @location(1) normal: vec3<f32>,
-    @builtin(instance_index) instance_index: u32,
+    @location(2) model_0: vec4<f32>,
+    @location(3) model_1: vec4<f32>,
+    @location(4) model_2: vec4<f32>,
+    @location(5) model_3: vec4<f32>,
+    @location(6) color: vec4<f32>,
+    @location(7) params: vec4<f32>,
+    @location(8) ids: vec4<u32>,
 };
 
 struct VsOut {
@@ -47,9 +47,8 @@ struct VsOut {
 
 @vertex
 fn vs_main(input: VsIn) -> VsOut {
-    let inst = instances[input.instance_index];
     var out: VsOut;
-    if ((inst.ids.z & 1u) == 0u) {
+    if ((input.ids.z & 1u) == 0u) {
         // Hidden element: push outside the clip volume.
         out.clip_pos = vec4<f32>(0.0, 0.0, 2.0, 1.0);
         out.world_pos = vec3<f32>(0.0);
@@ -59,18 +58,20 @@ fn vs_main(input: VsIn) -> VsOut {
         out.ids = vec2<u32>(0u, 0u);
         return out;
     }
-    let world = inst.model * vec4<f32>(input.position, 1.0);
-    let normal_mat = mat3x3<f32>(
-        inst.model[0].xyz,
-        inst.model[1].xyz,
-        inst.model[2].xyz,
+    let model = mat4x4<f32>(
+        input.model_0,
+        input.model_1,
+        input.model_2,
+        input.model_3,
     );
+    let world = model * vec4<f32>(input.position, 1.0);
+    let normal_mat = mat3x3<f32>(model[0].xyz, model[1].xyz, model[2].xyz);
     out.clip_pos = camera.view_proj * world;
     out.world_pos = world.xyz;
     out.world_normal = normalize(normal_mat * input.normal);
-    out.color = inst.color;
-    out.params = inst.params;
-    out.ids = inst.ids.xy;
+    out.color = input.color;
+    out.params = input.params;
+    out.ids = input.ids.xy;
     return out;
 }
 

@@ -8,10 +8,10 @@ use ferrous_core::scene::Camera;
 use crate::clip::{ClipPlane, MAX_CLIP_PLANES};
 use crate::gpu_helpers::{
     create_depth, create_id_texture, create_shadow_map, create_shadow_sampler, depth_attachment,
-    shadow_layout, storage_layout, uniform_layout, SHADOW_SIZE,
+    shadow_layout, uniform_layout, SHADOW_SIZE,
 };
-use crate::id_readback::{IdReadback, PickError, DEFAULT_PICK_SLOTS};
 use crate::gpu_mesh::{BatchUploadStats, GpuBatch, GpuMesh};
+use crate::id_readback::{IdReadback, PickError, DEFAULT_PICK_SLOTS};
 use crate::pipelines::{
     build_cap_fill_pipeline, build_cap_stencil_pipeline, build_edge_pipeline, build_id_pipeline,
     build_mesh_pipeline, build_shadow_pipeline,
@@ -61,8 +61,6 @@ pub struct BimRenderer {
     camera_bind_group: wgpu::BindGroup,
     cap_bind_group: wgpu::BindGroup,
     plane_buffer: wgpu::Buffer,
-    instance_layout: wgpu::BindGroupLayout,
-    edge_layout: wgpu::BindGroupLayout,
     pipeline: wgpu::RenderPipeline,
     edge_pipeline: wgpu::RenderPipeline,
     cap_stencil_pipeline: wgpu::RenderPipeline,
@@ -106,8 +104,6 @@ impl BimRenderer {
         height: u32,
     ) -> Self {
         let camera_layout = uniform_layout(&device, "BIM camera layout", false);
-        let instance_layout = storage_layout(&device, "BIM instance layout");
-        let edge_layout = storage_layout(&device, "BIM edge layout");
         let shadow_layout = shadow_layout(&device);
         let cap_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("BIM cap layout"),
@@ -134,12 +130,8 @@ impl BimRenderer {
                 },
             ],
         });
-        let initial = CameraUniform::from_camera(
-            &Camera::new(),
-            width,
-            height,
-            &BimLighting::default(),
-        );
+        let initial =
+            CameraUniform::from_camera(&Camera::new(), width, height, &BimLighting::default());
         let camera_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("BIM camera uniform"),
             size: std::mem::size_of::<CameraUniform>() as u64,
@@ -179,30 +171,13 @@ impl BimRenderer {
                 },
             ],
         });
-        let pipeline = build_mesh_pipeline(
-            &device,
-            &camera_layout,
-            &instance_layout,
-            &shadow_layout,
-            format,
-        );
-        let edge_pipeline = build_edge_pipeline(
-            &device,
-            &camera_layout,
-            &instance_layout,
-            &edge_layout,
-            format,
-        );
-        let cap_stencil_pipeline = build_cap_stencil_pipeline(
-            &device,
-            &camera_layout,
-            &instance_layout,
-            &shadow_layout,
-            format,
-        );
+        let pipeline = build_mesh_pipeline(&device, &camera_layout, &shadow_layout, format);
+        let edge_pipeline = build_edge_pipeline(&device, &camera_layout, format);
+        let cap_stencil_pipeline =
+            build_cap_stencil_pipeline(&device, &camera_layout, &shadow_layout, format);
         let cap_fill_pipeline = build_cap_fill_pipeline(&device, &cap_layout, format);
-        let id_pipeline = build_id_pipeline(&device, &camera_layout, &instance_layout);
-        let shadow_pipeline = build_shadow_pipeline(&device, &camera_layout, &instance_layout);
+        let id_pipeline = build_id_pipeline(&device, &camera_layout);
+        let shadow_pipeline = build_shadow_pipeline(&device, &camera_layout);
         let (shadow_texture, shadow_view) = create_shadow_map(&device);
         let shadow_sampler = create_shadow_sampler(&device);
         let shadow_uniform_buffer = device.create_buffer(&wgpu::BufferDescriptor {
@@ -265,8 +240,6 @@ impl BimRenderer {
             camera_bind_group,
             cap_bind_group,
             plane_buffer,
-            instance_layout,
-            edge_layout,
             pipeline,
             edge_pipeline,
             cap_stencil_pipeline,
@@ -412,10 +385,7 @@ impl BimRenderer {
     /// Polls the oldest pending pick without blocking. `None` means still in
     /// flight; `Some(Ok(None))` means background; `Some(Ok(Some(id)))` maps the
     /// pick index back to the element id through `scene`.
-    pub fn poll_pick(
-        &mut self,
-        scene: &BimScene,
-    ) -> Option<Result<Option<u64>, PickError>> {
+    pub fn poll_pick(&mut self, scene: &BimScene) -> Option<Result<Option<u64>, PickError>> {
         let device = self.device.clone();
         let result = self.id_readback.poll(&device)?;
         Some(match result {
@@ -449,10 +419,13 @@ impl BimRenderer {
         let depth = (self.width as u64) * (self.height as u64) * 4;
         let id_buffer = (self.width as u64) * (self.height as u64) * 4;
         let shadow = (SHADOW_SIZE as u64) * (SHADOW_SIZE as u64) * 4;
-        let meshes: u64 = self.gpu_meshes.iter().flatten().map(|m| m.gpu_bytes()).sum();
+        let meshes: u64 = self
+            .gpu_meshes
+            .iter()
+            .flatten()
+            .map(|m| m.gpu_bytes())
+            .sum();
         let batches: u64 = self.gpu_batches.iter().map(|b| b.gpu_bytes()).sum();
         camera + depth + id_buffer + shadow + meshes + batches
     }
-
-
 }

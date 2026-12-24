@@ -1,6 +1,7 @@
 // ID pass: renders each visible element's 1-based pick index into R32Uint.
 // The pick index maps back to the element id through `BimScene`; using a
-// single u32 keeps the selection texture at 4 bytes per pixel.
+// single u32 keeps the selection texture at 4 bytes per pixel. Instances are
+// per-instance vertex attributes, so the pass works without storage buffers.
 
 struct Camera {
     view_proj: mat4x4<f32>,
@@ -15,13 +16,17 @@ struct Camera {
 };
 @group(0) @binding(0) var<uniform> camera: Camera;
 
-struct Instance {
-    model: mat4x4<f32>,
-    color: vec4<f32>,
-    params: vec4<f32>,
-    ids: vec4<u32>,
+struct VsIn {
+    @location(0) position: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+    @location(2) model_0: vec4<f32>,
+    @location(3) model_1: vec4<f32>,
+    @location(4) model_2: vec4<f32>,
+    @location(5) model_3: vec4<f32>,
+    @location(6) color: vec4<f32>,
+    @location(7) params: vec4<f32>,
+    @location(8) ids: vec4<u32>,
 };
-@group(1) @binding(0) var<storage, read> instances: array<Instance>;
 
 struct VsOut {
     @builtin(position) clip_pos: vec4<f32>,
@@ -30,20 +35,21 @@ struct VsOut {
 };
 
 @vertex
-fn vs_main(
-    @location(0) position: vec3<f32>,
-    @location(1) normal: vec3<f32>,
-    @builtin(instance_index) instance_index: u32,
-) -> VsOut {
-    let inst = instances[instance_index];
+fn vs_main(input: VsIn) -> VsOut {
     var out: VsOut;
-    out.pick = inst.ids.w;
-    if ((inst.ids.z & 1u) == 0u) {
+    out.pick = input.ids.w;
+    if ((input.ids.z & 1u) == 0u) {
         out.clip_pos = vec4<f32>(0.0, 0.0, 2.0, 1.0);
         out.world_pos = vec3<f32>(0.0);
         return out;
     }
-    let world = inst.model * vec4<f32>(position, 1.0);
+    let model = mat4x4<f32>(
+        input.model_0,
+        input.model_1,
+        input.model_2,
+        input.model_3,
+    );
+    let world = model * vec4<f32>(input.position, 1.0);
     out.clip_pos = camera.view_proj * world;
     out.world_pos = world.xyz;
     return out;

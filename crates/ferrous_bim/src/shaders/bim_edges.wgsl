@@ -1,7 +1,8 @@
 // Constant-pixel-width edges: every sharp mesh edge is expanded in screen
-// space into a quad of `camera.params.z` pixels, independent of depth. The
-// quad is nudged toward the camera in clip space to avoid z-fighting; the
-// pipeline uses depth test LessEqual without depth writes.
+// space into a quad of `camera.params.z` pixels, independent of depth. Edges
+// and instances arrive as vertex attributes (no storage buffers). The quad is
+// nudged toward the camera in clip space to avoid z-fighting; the pipeline
+// uses depth test LessEqual without depth writes.
 
 struct Camera {
     view_proj: mat4x4<f32>,
@@ -16,19 +17,17 @@ struct Camera {
 };
 @group(0) @binding(0) var<uniform> camera: Camera;
 
-struct Instance {
-    model: mat4x4<f32>,
-    color: vec4<f32>,
-    params: vec4<f32>,
-    ids: vec4<u32>,
+struct VsIn {
+    @location(0) edge_a: vec4<f32>,
+    @location(1) edge_b: vec4<f32>,
+    @location(2) model_0: vec4<f32>,
+    @location(3) model_1: vec4<f32>,
+    @location(4) model_2: vec4<f32>,
+    @location(5) model_3: vec4<f32>,
+    @location(6) color: vec4<f32>,
+    @location(7) params: vec4<f32>,
+    @location(8) ids: vec4<u32>,
 };
-@group(1) @binding(0) var<storage, read> instances: array<Instance>;
-
-struct Edge {
-    a: vec4<f32>,
-    b: vec4<f32>,
-};
-@group(2) @binding(0) var<storage, read> edges: array<Edge>;
 
 struct VsOut {
     @builtin(position) clip_pos: vec4<f32>,
@@ -46,21 +45,20 @@ fn hidden(out_color: vec4<f32>, ids: vec2<u32>) -> VsOut {
 
 @vertex
 fn vs_main(
+    input: VsIn,
     @builtin(vertex_index) vertex_index: u32,
-    @builtin(instance_index) instance_index: u32,
 ) -> VsOut {
-    let inst = instances[instance_index];
-    let edge_count = arrayLength(&edges);
-    if ((inst.ids.z & 1u) == 0u || edge_count == 0u) {
-        return hidden(inst.color, inst.ids.xy);
+    if ((input.ids.z & 1u) == 0u) {
+        return hidden(input.color, input.ids.xy);
     }
-    let edge_index = vertex_index / 6u;
-    if (edge_index >= edge_count) {
-        return hidden(inst.color, inst.ids.xy);
-    }
-    let edge = edges[edge_index];
-    var world_a = (inst.model * vec4<f32>(edge.a.xyz, 1.0)).xyz;
-    var world_b = (inst.model * vec4<f32>(edge.b.xyz, 1.0)).xyz;
+    let model = mat4x4<f32>(
+        input.model_0,
+        input.model_1,
+        input.model_2,
+        input.model_3,
+    );
+    var world_a = (model * vec4<f32>(input.edge_a.xyz, 1.0)).xyz;
+    var world_b = (model * vec4<f32>(input.edge_b.xyz, 1.0)).xyz;
     let clip_count = u32(camera.params.w);
     for (var i: u32 = 0u; i < 8u; i = i + 1u) {
         if (i >= clip_count) {
@@ -70,7 +68,7 @@ fn vs_main(
         let da = dot(plane.xyz, world_a) - plane.w;
         let db = dot(plane.xyz, world_b) - plane.w;
         if (da > 0.0 && db > 0.0) {
-            return hidden(inst.color, inst.ids.xy);
+            return hidden(input.color, input.ids.xy);
         } else if (da > 0.0) {
             let t = da / (da - db);
             world_a = mix(world_a, world_b, t);
@@ -83,7 +81,7 @@ fn vs_main(
     var clip_b = camera.view_proj * vec4<f32>(world_b, 1.0);
     let eps = 0.001;
     if (clip_a.w < eps && clip_b.w < eps) {
-        return hidden(inst.color, inst.ids.xy);
+        return hidden(input.color, input.ids.xy);
     }
     if (clip_a.w < eps) {
         let t = (eps - clip_a.w) / (clip_b.w - clip_a.w);
@@ -136,8 +134,8 @@ fn vs_main(
     clip_out.z = clip_out.z - 0.0008 * clip_out.w;
     var out: VsOut;
     out.clip_pos = clip_out;
-    out.color = inst.color;
-    out.ids = inst.ids.xy;
+    out.color = input.color;
+    out.ids = input.ids.xy;
     return out;
 }
 

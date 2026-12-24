@@ -124,8 +124,7 @@ impl BimMesh {
         type PosKey = [u32; 3];
         let threshold = angle_threshold_deg.to_radians().cos();
         let key_of = |p: Vec3| [p.x.to_bits(), p.y.to_bits(), p.z.to_bits()];
-        let mut adjacency: HashMap<(PosKey, PosKey), (Vec3, Vec3, Vec<Vec3>)> =
-            HashMap::new();
+        let mut adjacency: HashMap<(PosKey, PosKey), (Vec3, Vec3, Vec<Vec3>)> = HashMap::new();
         for tri in self.indices.chunks_exact(3) {
             let (i0, i1, i2) = (tri[0], tri[1], tri[2]);
             let (Some(a), Some(b), Some(c)) = (
@@ -158,9 +157,10 @@ impl BimMesh {
         for key in keys {
             let (a_pos, b_pos, normals) = &adjacency[&key];
             let boundary = normals.len() == 1;
-            let sharp = normals.iter().enumerate().any(|(i, a)| {
-                normals[i + 1..].iter().any(|b| a.dot(*b) < threshold)
-            });
+            let sharp = normals
+                .iter()
+                .enumerate()
+                .any(|(i, a)| normals[i + 1..].iter().any(|b| a.dot(*b) < threshold));
             if boundary || sharp {
                 out.push(a_pos.to_array());
                 out.push(b_pos.to_array());
@@ -182,9 +182,18 @@ impl BimMesh {
             [-1.0, 1.0, 1.0],
         ];
         let edges = [
-            (0, 1), (1, 2), (2, 3), (3, 0),
-            (4, 5), (5, 6), (6, 7), (7, 4),
-            (0, 4), (1, 5), (2, 6), (3, 7),
+            (0, 1),
+            (1, 2),
+            (2, 3),
+            (3, 0),
+            (4, 5),
+            (5, 6),
+            (6, 7),
+            (7, 4),
+            (0, 4),
+            (1, 5),
+            (2, 6),
+            (3, 7),
         ];
         edges.iter().flat_map(|&(a, b)| [c[a], c[b]]).collect()
     }
@@ -192,6 +201,9 @@ impl BimMesh {
 
 /// Per-element GPU instance. The material is baked into `color`/`params` so a
 /// single batch can mix materials and still draw in one instanced call.
+///
+/// Instances travel as per-instance vertex attributes (locations 2..8) so the
+/// same path works on WebGPU and WebGL2, where storage buffers are absent.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Pod, Zeroable)]
 pub struct BimInstance {
@@ -203,7 +215,56 @@ pub struct BimInstance {
     pub ids: [u32; 4],
 }
 
+impl BimInstance {
+    /// Vertex-buffer layout bound at buffer slot 1 with `step_mode` Instance.
+    pub fn layout() -> wgpu::VertexBufferLayout<'static> {
+        const ATTRS: [wgpu::VertexAttribute; 7] = [
+            wgpu::VertexAttribute {
+                format: wgpu::VertexFormat::Float32x4,
+                offset: 0,
+                shader_location: 2,
+            },
+            wgpu::VertexAttribute {
+                format: wgpu::VertexFormat::Float32x4,
+                offset: 16,
+                shader_location: 3,
+            },
+            wgpu::VertexAttribute {
+                format: wgpu::VertexFormat::Float32x4,
+                offset: 32,
+                shader_location: 4,
+            },
+            wgpu::VertexAttribute {
+                format: wgpu::VertexFormat::Float32x4,
+                offset: 48,
+                shader_location: 5,
+            },
+            wgpu::VertexAttribute {
+                format: wgpu::VertexFormat::Float32x4,
+                offset: 64,
+                shader_location: 6,
+            },
+            wgpu::VertexAttribute {
+                format: wgpu::VertexFormat::Float32x4,
+                offset: 80,
+                shader_location: 7,
+            },
+            wgpu::VertexAttribute {
+                format: wgpu::VertexFormat::Uint32x4,
+                offset: 96,
+                shader_location: 8,
+            },
+        ];
+        wgpu::VertexBufferLayout {
+            array_stride: INSTANCE_SIZE as u64,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &ATTRS,
+        }
+    }
+}
+
 pub const INSTANCE_SIZE: usize = std::mem::size_of::<BimInstance>();
+/// Instance flag bits stored in `ids.z`.
 pub const FLAG_VISIBLE: u32 = 1;
 
 #[cfg(test)]

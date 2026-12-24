@@ -24,6 +24,7 @@ pub mod id_readback;
 pub mod pipelines;
 pub mod renderer;
 pub mod scene;
+pub mod shaders;
 pub mod test_scene;
 pub mod transform;
 pub mod uniforms;
