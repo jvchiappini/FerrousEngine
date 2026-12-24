@@ -11,4 +11,5 @@ bytemuck = { version = "1.21", features = ["derive"] }
 
 [dev-dependencies]
 pollster = { workspace = true }
+serde_json = { workspace = true }
 naga = { version = "23.1", features = ["wgsl-in", "glsl-out"] }

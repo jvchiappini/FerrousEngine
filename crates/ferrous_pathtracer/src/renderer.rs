@@ -128,6 +128,7 @@ pub struct PathTracer {
     targets: Targets,
     scene_view: wgpu::TextureView,
     scene_counts: [u32; 2],
+    scene_texels: u32,
     output: wgpu::TextureFormat,
     pub look: Look,
     pub quality: Quality,
@@ -138,13 +139,14 @@ pub struct PathTracer {
 
 impl PathTracer {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, scene: &PathScene, view: View, size: (u32, u32), output: wgpu::TextureFormat) -> Self {
-        let (scene_view, scene_counts) = upload(device, queue, scene, Layers::ALL);
+        let (scene_view, scene_counts, scene_texels) = upload(device, queue, scene, Layers::ALL);
         let size = (size.0.max(1), size.1.max(1));
         Self {
             pipelines: Pipelines::new(device, output),
             targets: Targets::new(device, size),
             scene_view,
             scene_counts,
+            scene_texels,
             output,
             look: Look::default(),
             quality: Quality::default(),
@@ -156,8 +158,14 @@ impl PathTracer {
 
     /// Changes the piece or which of its layers are seen.
     pub fn set_scene(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, scene: &PathScene, visible: Layers) {
-        (self.scene_view, self.scene_counts) = upload(device, queue, scene, visible);
+        (self.scene_view, self.scene_counts, self.scene_texels) = upload(device, queue, scene, visible);
         self.restart();
+    }
+
+    /// GPU bytes used by the picture targets and the packed scene.
+    pub fn memory_bytes(&self) -> u64 {
+        let pixels = u64::from(self.targets.size.0) * u64::from(self.targets.size.1);
+        pixels * 80 + u64::from(self.scene_texels) * 16
     }
 
     pub fn set_view(&mut self, view: View) {
@@ -275,7 +283,7 @@ fn group(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, uniform: Option<
     device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("pt group"), layout, entries: &entries })
 }
 
-fn upload(device: &wgpu::Device, queue: &wgpu::Queue, scene: &PathScene, visible: Layers) -> (wgpu::TextureView, [u32; 2]) {
+fn upload(device: &wgpu::Device, queue: &wgpu::Queue, scene: &PathScene, visible: Layers) -> (wgpu::TextureView, [u32; 2], u32) {
     let packed = scene.pack(visible);
     let rows = (packed.texels.len() as u32).div_ceil(SCENE_WIDTH).max(1);
     let mut texels = packed.texels;
@@ -287,5 +295,5 @@ fn upload(device: &wgpu::Device, queue: &wgpu::Queue, scene: &PathScene, visible
         wgpu::ImageDataLayout { offset: 0, bytes_per_row: Some(SCENE_WIDTH * 16), rows_per_image: Some(rows) },
         texture.size(),
     );
-    (texture.create_view(&Default::default()), [packed.node_count, packed.first_prim])
+    (texture.create_view(&Default::default()), [packed.node_count, packed.first_prim], SCENE_WIDTH * rows)
 }
