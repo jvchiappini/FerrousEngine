@@ -1,5 +1,4 @@
 // Instanced PBR shader — Full Physically Based Rendering
-const PI: f32 = 3.14159265359;
 
 struct Camera {
     view      : mat4x4<f32>,
@@ -64,32 +63,6 @@ struct LightStorage {
 @group(3) @binding(7) var shadow_map: texture_depth_2d;
 @group(3) @binding(8) var ssao_tex: texture_2d<f32>;
 @group(3) @binding(9) var ssao_sampler: sampler;
-
-// -- PBR UTILS --
-fn distribution_ggx(NdotH: f32, roughness: f32) -> f32 {
-    let a = roughness * roughness;
-    let a2 = a * a;
-    let denom = (NdotH * NdotH) * (a2 - 1.0) + 1.0;
-    return a2 / (PI * denom * denom + 0.0001);
-}
-fn geometry_schlick_ggx_direct(NdotV: f32, roughness: f32) -> f32 {
-    let r = roughness + 1.0;
-    let k = (r * r) / 8.0;
-    return NdotV / (NdotV * (1.0 - k) + k + 0.0001);
-}
-fn geometry_smith(NdotV: f32, NdotL: f32, roughness: f32) -> f32 {
-    let ggx1 = geometry_schlick_ggx_direct(NdotV, roughness);
-    let ggx2 = geometry_schlick_ggx_direct(NdotL, roughness);
-    return ggx1 * ggx2;
-}
-fn fresnel_schlick(cosTheta: f32, F0: vec3<f32>) -> vec3<f32> {
-    return F0 + (1.0 - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
-}
-fn point_attenuation(dist: f32, radius: f32) -> f32 {
-    let d_over_r = dist / radius;
-    let numerator = saturate(1.0 - d_over_r * d_over_r * d_over_r * d_over_r);
-    return (numerator * numerator) / (dist * dist + 1.0);
-}
 
 struct VsIn {
     @location(0) position : vec3<f32>,

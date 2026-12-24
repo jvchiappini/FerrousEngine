@@ -51,13 +51,8 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     
     if enable_tonemapping {
         color = color * exposure;
-        // ACES Filmic Tone Mapping
-        let a = 2.51;
-        let b = 0.03;
-        let c = 2.43;
-        let d = 0.59;
-        let e = 0.14;
-        color = saturate((color * (a * color + b)) / (color * (c * color + d) + e));
+        // ACES Filmic Tone Mapping (shared formula)
+        color = aces_filmic(color);
 
         // No manual gamma here: the final surface is an `*Srgb` format, so wgpu
         // applies the sRGB encode when writing this linear value. Doing it

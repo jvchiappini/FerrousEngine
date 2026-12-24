@@ -27,9 +27,14 @@ impl InstancingPipeline {
         blend: Option<wgpu::BlendState>,
         depth_write: bool,
     ) -> Self {
-        let shader = device.create_shader_module(wgpu::include_wgsl!(
-            "../../../../assets/shaders/instanced.wgsl"
-        ));
+        let source = concat!(
+            include_str!("../../../../assets/shaders/lighting_common.wgsl"),
+            include_str!("../../../../assets/shaders/instanced.wgsl")
+        );
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("instanced.wgsl"),
+            source: wgpu::ShaderSource::Wgsl(source.into()),
+        });
 
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("Instancing Pipeline Layout"),

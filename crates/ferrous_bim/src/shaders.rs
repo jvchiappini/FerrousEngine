@@ -3,7 +3,10 @@
 //! Exposed so tests can validate every shader against the WGSL front end and
 //! translate it to GLSL ES 3.00 for WebGL2.
 
-pub const BIM_MESH: &str = include_str!("shaders/bim_mesh.wgsl");
+pub const BIM_MESH: &str = concat!(
+    include_str!("../../../assets/shaders/lighting_common.wgsl"),
+    include_str!("shaders/bim_mesh.wgsl")
+);
 pub const BIM_EDGES: &str = include_str!("shaders/bim_edges.wgsl");
 pub const BIM_ID: &str = include_str!("shaders/bim_id.wgsl");
 pub const BIM_SHADOW: &str = include_str!("shaders/bim_shadow.wgsl");

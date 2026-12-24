@@ -2,6 +2,7 @@
 
 use crate::geometry::{BimInstance, BimVertex};
 use crate::gpu_mesh::BimEdgeVertex;
+use crate::shaders;
 
 /// Main lit PBR pipeline (camera uniform + shadow group, mesh + instance VBs).
 pub fn build_mesh_pipeline(
@@ -12,7 +13,7 @@ pub fn build_mesh_pipeline(
 ) -> wgpu::RenderPipeline {
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("BIM mesh shader"),
-        source: wgpu::ShaderSource::Wgsl(include_str!("shaders/bim_mesh.wgsl").into()),
+        source: wgpu::ShaderSource::Wgsl(shaders::BIM_MESH.into()),
     });
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("BIM mesh pipeline layout"),
@@ -121,7 +122,7 @@ pub fn build_cap_stencil_pipeline(
 ) -> wgpu::RenderPipeline {
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("BIM cap stencil shader"),
-        source: wgpu::ShaderSource::Wgsl(include_str!("shaders/bim_mesh.wgsl").into()),
+        source: wgpu::ShaderSource::Wgsl(shaders::BIM_MESH.into()),
     });
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("BIM cap stencil layout"),

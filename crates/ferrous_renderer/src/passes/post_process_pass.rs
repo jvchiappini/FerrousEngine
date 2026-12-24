@@ -133,8 +133,16 @@ impl PostProcessPass {
             push_constant_ranges: &[],
         });
 
-        let shader = device
-            .create_shader_module(wgpu::include_wgsl!("../../../../assets/shaders/post.wgsl"));
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("post.wgsl"),
+            source: wgpu::ShaderSource::Wgsl(
+                concat!(
+                    include_str!("../../../../assets/shaders/lighting_common.wgsl"),
+                    include_str!("../../../../assets/shaders/post.wgsl")
+                )
+                .into(),
+            ),
+        });
 
         let pipeline = device.create_render_pipeline(&RenderPipelineDescriptor {
             label: Some("PostProcess Pipeline"),

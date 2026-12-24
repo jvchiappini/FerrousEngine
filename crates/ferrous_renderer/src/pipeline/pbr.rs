@@ -27,8 +27,14 @@ impl PbrPipeline {
         blend: Option<wgpu::BlendState>,
         depth_write: bool,
     ) -> wgpu::RenderPipeline {
-        let shader =
-            device.create_shader_module(wgpu::include_wgsl!("../../../../assets/shaders/pbr.wgsl"));
+        let source = concat!(
+            include_str!("../../../../assets/shaders/lighting_common.wgsl"),
+            include_str!("../../../../assets/shaders/pbr.wgsl")
+        );
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("pbr.wgsl"),
+            source: wgpu::ShaderSource::Wgsl(source.into()),
+        });
 
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("PBR Pipeline Layout"),

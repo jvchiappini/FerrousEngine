@@ -75,45 +75,41 @@ fn vs_main(input: VsIn) -> VsOut {
     return out;
 }
 
-fn aces(x: vec3<f32>) -> vec3<f32> {
-    let a = 2.51;
-    let b = 0.03;
-    let c = 2.43;
-    let d = 0.59;
-    let e = 0.14;
-    return clamp((x * (a * x + b)) / (x * (c * x + d) + e), vec3<f32>(0.0), vec3<f32>(1.0));
-}
-
-@fragment
-fn fs_main(input: VsOut) -> @location(0) vec4<f32> {
+fn is_clipped(world_pos: vec3<f32>) -> bool {
     let clip_count = u32(camera.params.w);
     for (var i: u32 = 0u; i < 8u; i = i + 1u) {
         if (i >= clip_count) {
             break;
         }
         let plane = camera.clip_planes[i];
-        if (dot(plane.xyz, input.world_pos) - plane.w > 0.0) {
-            discard;
+        if (dot(plane.xyz, world_pos) - plane.w > 0.0) {
+            return true;
         }
     }
+    return false;
+}
+
+fn shade(input: VsOut) -> vec4<f32> {
     let n = normalize(input.world_normal);
     let l = normalize(camera.light_dir.xyz);
     let v = normalize(camera.eye.xyz - input.world_pos);
     let h = normalize(l + v);
     let albedo = input.color.rgb;
     let metallic = clamp(input.params.x, 0.0, 1.0);
-    let roughness = clamp(input.params.y, 0.02, 1.0);
+    let roughness = clamp(input.params.y, 0.001, 1.0);
     let emissive = input.params.z;
 
     let n_dot_l = max(dot(n, l), 0.0);
     let n_dot_v = max(dot(n, v), 0.0001);
     let n_dot_h = max(dot(n, h), 0.0);
-    let spec_power = mix(4.0, 256.0, pow(1.0 - roughness, 2.0));
+    let v_dot_h = max(dot(v, h), 0.0);
     let f0 = mix(vec3<f32>(0.04), albedo, metallic);
-    let spec = pow(n_dot_h, spec_power) * f0 * (1.0 - roughness * 0.75);
-    let diffuse = albedo * (1.0 - metallic) * n_dot_l * camera.light_color.rgb / 3.14159265;
-    let hemisphere = 0.55 + 0.45 * n.y;
-    let ambient = camera.ambient.rgb * camera.ambient.a * albedo * hemisphere;
+    let d_term = distribution_ggx(n_dot_h, roughness);
+    let g_term = geometry_smith(n_dot_v, n_dot_l, roughness);
+    let f_term = fresnel_schlick(v_dot_h, f0);
+    let specular = (d_term * g_term * f_term) / (4.0 * n_dot_v * n_dot_l + 0.0001);
+    let k_d = (vec3<f32>(1.0) - f_term) * (1.0 - metallic);
+
     let shadow_pos = shadow.light_view_proj * vec4<f32>(input.world_pos, 1.0);
     let shadow_ndc = shadow_pos.xyz / max(shadow_pos.w, 0.0001);
     let shadow_uv = vec2<f32>(shadow_ndc.x * 0.5 + 0.5, -shadow_ndc.y * 0.5 + 0.5);
@@ -136,7 +132,12 @@ fn fs_main(input: VsOut) -> @location(0) vec4<f32> {
     }
     let shadow_on = shadow.params.x > 0.5 && shadow_in;
     let shadow_factor = select(1.0, pcf / 9.0, shadow_on);
-    let direct = (diffuse + spec * n_dot_l * camera.light_color.rgb) * shadow_factor;
+    let direct = (k_d * albedo / PI + specular) * camera.light_color.rgb * n_dot_l * shadow_factor;
+
+    let f_ambient = fresnel_schlick(n_dot_v, f0);
+    let k_d_ambient = (vec3<f32>(1.0) - f_ambient) * (1.0 - metallic);
+    let hemisphere = 0.55 + 0.45 * n.y;
+    let ambient = camera.ambient.rgb * camera.ambient.a * k_d_ambient * albedo * hemisphere;
     var lit = ambient + direct + albedo * emissive;
     let is_selected = input.ids.x == camera.selection.x && input.ids.y == camera.selection.y;
     let is_hovered = input.ids.x == camera.selection.z && input.ids.y == camera.selection.w;
@@ -145,6 +146,14 @@ fn fs_main(input: VsOut) -> @location(0) vec4<f32> {
     } else if (is_hovered) {
         lit = mix(lit, vec3<f32>(1.0, 0.60, 0.16), 0.45) + vec3<f32>(0.08, 0.04, 0.0);
     }
-    let out_color = aces(lit);
+    let out_color = aces_filmic(lit);
     return vec4<f32>(out_color, input.color.a);
+}
+
+@fragment
+fn fs_main(input: VsOut) -> @location(0) vec4<f32> {
+    if (is_clipped(input.world_pos)) {
+        discard;
+    }
+    return shade(input);
 }
