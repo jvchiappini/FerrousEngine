@@ -1,0 +1,419 @@
+{
+ "dependencias": {
+  "ferrous_2d": [
+   "ferrous_core",
+   "ferrous_ecs",
+   "ferrous_font"
+  ],
+  "ferrous_asset_types": [],
+  "ferrous_assets": [
+   "ferrous_asset_types",
+   "ferrous_font"
+  ],
+  "ferrous_core": [],
+  "ferrous_ecs": [
+   "ferrous_ecs_macros"
+  ],
+  "ferrous_ecs_macros": [],
+  "ferrous_editor": [
+   "ferrous_assets",
+   "ferrous_core",
+   "ferrous_engine",
+   "ferrous_gui"
+  ],
+  "ferrous_engine": [
+   "ferrous_2d",
+   "ferrous_assets",
+   "ferrous_core",
+   "ferrous_ecs",
+   "ferrous_font",
+   "ferrous_gpu",
+   "ferrous_gui",
+   "ferrous_renderer",
+   "ferrous_ui_core",
+   "ferrous_ui_render"
+  ],
+  "ferrous_events": [],
+  "ferrous_font": [],
+  "ferrous_gpu": [],
+  "ferrous_gui": [
+   "ferrous_assets",
+   "ferrous_core",
+   "ferrous_font",
+   "ferrous_layout",
+   "ferrous_ui_core",
+   "ferrous_ui_render"
+  ],
+  "ferrous_layout": [
+   "ferrous_ui_core"
+  ],
+  "ferrous_reflection": [],
+  "ferrous_render_graph": [
+   "ferrous_core"
+  ],
+  "ferrous_renderer": [
+   "ferrous_2d",
+   "ferrous_assets",
+   "ferrous_core",
+   "ferrous_ecs",
+   "ferrous_font",
+   "ferrous_gpu",
+   "ferrous_gui",
+   "ferrous_render_graph",
+   "ferrous_ui_render"
+  ],
+  "ferrous_state": [],
+  "ferrous_svg": [],
+  "ferrous_ui_core": [
+   "ferrous_assets",
+   "ferrous_reflection",
+   "ferrous_svg",
+   "ferrous_ui_macros"
+  ],
+  "ferrous_ui_macros": [],
+  "ferrous_ui_render": [
+   "ferrous_assets",
+   "ferrous_core",
+   "ferrous_svg",
+   "ferrous_ui_core"
+  ],
+  "ferrous_voxels": [
+   "ferrous_render_graph"
+  ],
+  "ferrous_web": [
+   "ferrous_2d",
+   "ferrous_assets",
+   "ferrous_core",
+   "ferrous_ecs",
+   "ferrous_engine",
+   "ferrous_gui",
+   "ferrous_renderer"
+  ],
+  "guimaker": [
+   "ferrous_core"
+  ],
+  "guimaker_designer": [
+   "ferrous_engine",
+   "guimaker",
+   "guimaker_gallery"
+  ],
+  "guimaker_ferrous": [
+   "ferrous_font",
+   "ferrous_svg",
+   "ferrous_ui_render",
+   "guimaker"
+  ],
+  "guimaker_gallery": [
+   "ferrous_engine",
+   "ferrous_font",
+   "ferrous_renderer",
+   "ferrous_ui_render",
+   "guimaker",
+   "guimaker_ferrous"
+  ]
+ },
+ "sombreado": {
+  "bayer4": [
+   "assets/shaders/gui.wgsl",
+   "assets/shaders/gui_web.wgsl"
+  ],
+  "distribution_ggx": [
+   "assets/shaders/instanced.wgsl",
+   "assets/shaders/pbr.wgsl"
+  ],
+  "fresnel_schlick": [
+   "assets/shaders/instanced.wgsl",
+   "assets/shaders/pbr.wgsl"
+  ],
+  "fs_main": [
+   "assets/shaders/prepass.wgsl",
+   "assets/shaders/prepass_instanced.wgsl"
+  ],
+  "geometry_schlick_ggx_direct": [
+   "assets/shaders/instanced.wgsl",
+   "assets/shaders/pbr.wgsl"
+  ],
+  "geometry_smith": [
+   "assets/shaders/instanced.wgsl",
+   "assets/shaders/pbr.wgsl"
+  ],
+  "hammersley": [
+   "assets/shaders/brdf.wgsl",
+   "assets/shaders/prefilter.wgsl"
+  ],
+  "hsv2rgb": [
+   "assets/shaders/gui.wgsl",
+   "assets/shaders/gui_web.wgsl"
+  ],
+  "p2d_encode_rgb": [
+   "assets/shaders/pure2d_common.wgsl",
+   "assets/shaders/sprite_2d.wgsl",
+   "assets/shaders/textured_mesh_2d.wgsl"
+  ],
+  "p2d_linear_to_srgb": [
+   "assets/shaders/effect_composite_2d.wgsl",
+   "assets/shaders/pure2d_common.wgsl",
+   "assets/shaders/sprite_2d.wgsl",
+   "assets/shaders/textured_mesh_2d.wgsl"
+  ],
+  "p2d_srgb_to_linear": [
+   "assets/shaders/mask_2d.wgsl",
+   "assets/shaders/present_2d.wgsl"
+  ],
+  "point_attenuation": [
+   "assets/shaders/instanced.wgsl",
+   "assets/shaders/pbr.wgsl"
+  ],
+  "radicalInverse_VdC": [
+   "assets/shaders/brdf.wgsl",
+   "assets/shaders/prefilter.wgsl"
+  ],
+  "sdf_rounded_rect": [
+   "assets/shaders/gui.wgsl",
+   "assets/shaders/gui_web.wgsl",
+   "assets/shaders/id_buffer.wgsl"
+  ],
+  "shadow_alpha": [
+   "assets/shaders/gui.wgsl",
+   "assets/shaders/gui_web.wgsl"
+  ],
+  "tbn_from_normal": [
+   "assets/shaders/ssao.wgsl",
+   "assets/shaders/ssao_compute.wgsl"
+  ],
+  "texel_dir": [
+   "assets/shaders/equirect_to_cubemap.wgsl",
+   "assets/shaders/irradiance.wgsl",
+   "assets/shaders/prefilter.wgsl"
+  ],
+  "vs_main": [
+   "assets/shaders/effect_blur_2d.wgsl",
+   "assets/shaders/effect_composite_2d.wgsl",
+   "assets/shaders/effect_displacement_2d.wgsl",
+   "assets/shaders/effect_finishing_2d.wgsl",
+   "assets/shaders/gui.wgsl",
+   "assets/shaders/gui_overdraw.wgsl",
+   "assets/shaders/gui_web.wgsl",
+   "assets/shaders/mask_2d.wgsl",
+   "assets/shaders/present_2d.wgsl",
+   "assets/shaders/ssao.wgsl",
+   "assets/shaders/ssao_blur.wgsl"
+  ]
+ },
+ "tipos": {
+  "Aabb": [
+   "crates/ferrous_core/src/spatial.rs",
+   "crates/ferrous_renderer/src/scene/culling.rs"
+  ],
+  "AlphaMode": [
+   "crates/ferrous_assets/src/gltf_loader.rs",
+   "crates/ferrous_core/src/scene/material.rs"
+  ],
+  "Clipboard": [
+   "crates/ferrous_events/src/lib.rs",
+   "crates/guimaker/src/input/text_editor.rs"
+  ],
+  "Color": [
+   "crates/ferrous_core/src/color.rs",
+   "crates/ferrous_ui_core/src/theme.rs",
+   "crates/guimaker/src/theme/color.rs"
+  ],
+  "ColorConfig": [
+   "crates/ferrous_web/src/engine/api_primitives_dx.rs",
+   "crates/ferrous_web/src/engine/api_shared.rs"
+  ],
+  "Component": [
+   "crates/ferrous_ecs/src/component.rs",
+   "crates/ferrous_ui_core/src/context.rs",
+   "crates/guimaker_gallery/src/components.rs"
+  ],
+  "DrawContext": [
+   "crates/ferrous_engine/src/traits.rs",
+   "crates/ferrous_ui_core/src/context.rs"
+  ],
+  "Easing": [
+   "crates/ferrous_ui_core/src/animation.rs",
+   "crates/guimaker/src/theme/tokens.rs"
+  ],
+  "Element": [
+   "crates/ferrous_core/src/scene/world/types.rs",
+   "crates/guimaker/src/view.rs"
+  ],
+  "EngineConfig": [
+   "crates/ferrous_engine/src/config.rs",
+   "crates/ferrous_web/src/config.rs"
+  ],
+  "FnSystem": [
+   "crates/ferrous_ecs/src/fn_system.rs",
+   "crates/ferrous_ecs/src/system.rs"
+  ],
+  "FuiNode": [
+   "crates/ferrous_ui_core/src/fui_loader.rs",
+   "crates/ferrous_ui_core/src/reflect.rs"
+  ],
+  "GradientStop": [
+   "crates/ferrous_ui_core/src/background.rs",
+   "crates/guimaker/src/display_list.rs"
+  ],
+  "GuiBatch": [
+   "crates/ferrous_renderer/src/lib.rs",
+   "crates/ferrous_ui_render/src/gui_batch.rs"
+  ],
+  "Handle": [
+   "crates/ferrous_2d/src/handle.rs",
+   "crates/ferrous_core/src/scene/world/types.rs"
+  ],
+  "Icon": [
+   "crates/ferrous_ui_core/src/widgets/icon.rs",
+   "crates/guimaker/src/icons.rs"
+  ],
+  "ImageFit": [
+   "crates/ferrous_ui_core/src/widgets/image.rs",
+   "crates/guimaker/src/display_list.rs"
+  ],
+  "InputState": [
+   "crates/ferrous_core/src/input.rs",
+   "crates/guimaker/src/input/mod.rs"
+  ],
+  "InspectorProp": [
+   "crates/ferrous_reflection/src/prop.rs",
+   "crates/ferrous_ui_core/src/reflect.rs"
+  ],
+  "LayoutEngine": [
+   "crates/ferrous_layout/src/lib.rs",
+   "crates/guimaker/src/layout.rs"
+  ],
+  "LazyPipeline": [
+   "crates/ferrous_2d/src/render/pipeline.rs",
+   "crates/ferrous_ui_render/src/gui_renderer.rs"
+  ],
+  "Material": [
+   "crates/ferrous_core/src/scene/material.rs",
+   "crates/ferrous_renderer/src/resources/material.rs"
+  ],
+  "MaterialRegistry": [
+   "crates/ferrous_renderer/src/materials.rs",
+   "crates/ferrous_renderer/src/renderer_resource.rs"
+  ],
+  "Modifiers": [
+   "crates/ferrous_events/src/lib.rs",
+   "crates/guimaker/src/input/mod.rs",
+   "crates/guimaker/src/input/text_editor.rs"
+  ],
+  "MouseButton": [
+   "crates/ferrous_core/src/key.rs",
+   "crates/ferrous_ui_core/src/events.rs"
+  ],
+  "Node": [
+   "crates/ferrous_ui_core/src/ui_tree.rs",
+   "crates/guimaker/src/view.rs",
+   "crates/guimaker_designer/src/design.rs"
+  ],
+  "NodeId": [
+   "crates/ferrous_core/src/api/types.rs",
+   "crates/guimaker/src/view.rs"
+  ],
+  "Observable": [
+   "crates/ferrous_state/src/observable.rs",
+   "crates/ferrous_ui_core/src/reactive.rs"
+  ],
+  "OffscreenTarget": [
+   "crates/ferrous_engine/src/windows.rs",
+   "crates/ferrous_renderer/src/headless.rs"
+  ],
+  "PathCommand": [
+   "crates/ferrous_2d/src/components/path.rs",
+   "crates/ferrous_core/src/scene/world/types.rs"
+  ],
+  "Placement": [
+   "crates/guimaker/src/components/overlays.rs",
+   "crates/guimaker/src/overlay.rs"
+  ],
+  "PointerButton": [
+   "crates/ferrous_events/src/lib.rs",
+   "crates/guimaker/src/input/mod.rs"
+  ],
+  "PropValue": [
+   "crates/ferrous_reflection/src/prop.rs",
+   "crates/ferrous_ui_core/src/reflect.rs"
+  ],
+  "ReactivitySystem": [
+   "crates/ferrous_state/src/reactivity.rs",
+   "crates/ferrous_ui_core/src/reactive.rs"
+  ],
+  "Rect": [
+   "crates/ferrous_ui_core/src/primitives.rs",
+   "crates/guimaker/src/geom.rs"
+  ],
+  "Renderer": [
+   "crates/ferrous_engine/src/renderer.rs",
+   "crates/ferrous_renderer/src/renderer_core.rs"
+  ],
+  "ScrollKind": [
+   "crates/ferrous_events/src/lib.rs",
+   "crates/guimaker/src/input/scroll.rs"
+  ],
+  "Span": [
+   "crates/ferrous_core/src/startup.rs",
+   "crates/guimaker/src/style.rs"
+  ],
+  "Stage": [
+   "crates/ferrous_core/src/frame_trace.rs",
+   "crates/ferrous_ecs/src/system.rs"
+  ],
+  "Style": [
+   "crates/ferrous_ui_core/src/primitives.rs",
+   "crates/guimaker/src/style.rs"
+  ],
+  "Subsystem": [
+   "crates/ferrous_core/src/memory.rs",
+   "crates/ferrous_font/src/inventory.rs"
+  ],
+  "TableColumn": [
+   "crates/ferrous_ui_core/src/widgets/data_table.rs",
+   "crates/guimaker/src/components/containers.rs",
+   "crates/guimaker/src/patterns.rs"
+  ],
+  "TextAlign": [
+   "crates/ferrous_font/src/layout.rs",
+   "crates/ferrous_ui_core/src/primitives.rs"
+  ],
+  "TextMetrics": [
+   "crates/ferrous_font/src/layout.rs",
+   "crates/guimaker/src/input/text_editor.rs"
+  ],
+  "TextStyle": [
+   "crates/ferrous_font/src/layout.rs",
+   "crates/guimaker/src/text/mod.rs"
+  ],
+  "Theme": [
+   "crates/ferrous_ui_core/src/theme.rs",
+   "crates/guimaker/src/theme/mod.rs"
+  ],
+  "Toast": [
+   "crates/ferrous_gui/src/toaster.rs",
+   "crates/ferrous_ui_core/src/widgets/toast.rs",
+   "crates/guimaker/src/components/overlays.rs"
+  ],
+  "Tooltip": [
+   "crates/ferrous_ui_core/src/widgets/tooltip.rs",
+   "crates/guimaker/src/style.rs"
+  ],
+  "Transform": [
+   "crates/ferrous_core/src/scene/skinning.rs",
+   "crates/ferrous_core/src/transform.rs"
+  ],
+  "Tree": [
+   "crates/guimaker/src/input/tree.rs",
+   "crates/guimaker/src/view.rs"
+  ],
+  "Vector3Config": [
+   "crates/ferrous_web/src/engine/api_primitives_dx.rs",
+   "crates/ferrous_web/src/engine/api_shared.rs"
+  ],
+  "World": [
+   "crates/ferrous_core/src/scene/world/scene.rs",
+   "crates/ferrous_ecs/src/world.rs"
+  ]
+ }
+}

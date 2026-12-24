@@ -1,0 +1,185 @@
+{
+  "ferrous_2d": {
+    "capa": "Dibujo y luz",
+    "estado": "queda",
+    "hace": "Todo el dibujo del plano.",
+    "decision": "Queda. Juntar las funciones de color que están copiadas."
+  },
+  "ferrous_asset_types": {
+    "capa": "Archivos y letras",
+    "estado": "queda",
+    "hace": "Tipos básicos de archivos.",
+    "decision": "Queda."
+  },
+  "ferrous_assets": {
+    "capa": "Archivos y letras",
+    "estado": "queda",
+    "hace": "Carga imágenes, letras y modelos.",
+    "decision": "Queda."
+  },
+  "ferrous_bim": {
+    "capa": "Obra",
+    "estado": "juntar",
+    "hace": "Obra en 3D: cortes rellenos, selección, aristas, cámara y sombras.",
+    "decision": "Unir al motor principal y usar el PBR del dibujo 3D en lugar de su luz simple.",
+    "rama": "feat/bim-3d"
+  },
+  "ferrous_core": {
+    "capa": "Base",
+    "estado": "queda",
+    "hace": "Lo común: color, posición, cámara, material, teclado y mouse.",
+    "decision": "Queda. Es la única definición de cámara y material para todos."
+  },
+  "ferrous_ecs": {
+    "capa": "Base",
+    "estado": "queda",
+    "hace": "Organiza muchos objetos y sus datos.",
+    "decision": "Queda."
+  },
+  "ferrous_ecs_macros": {
+    "capa": "Base",
+    "estado": "queda",
+    "hace": "Ayuda a escribir objetos del módulo anterior.",
+    "decision": "Queda."
+  },
+  "ferrous_editor": {
+    "capa": "Entradas",
+    "estado": "queda",
+    "hace": "Editor propio del motor.",
+    "decision": "Queda quieto; KONCRETA no lo usa."
+  },
+  "ferrous_engine": {
+    "capa": "Entradas",
+    "estado": "queda",
+    "hace": "Junta todo: ventana, tiempo y dibujo.",
+    "decision": "Queda. KONCRETA entra por aquí."
+  },
+  "ferrous_events": {
+    "capa": "Sin uso",
+    "estado": "sin-uso",
+    "hace": "Teclado y mouse.",
+    "decision": "Nadie lo usa. El módulo común y GUIMaker ya lo tienen."
+  },
+  "ferrous_font": {
+    "capa": "Archivos y letras",
+    "estado": "queda",
+    "hace": "Letras y textos nítidos.",
+    "decision": "Queda."
+  },
+  "ferrous_gpu": {
+    "capa": "Base",
+    "estado": "queda",
+    "hace": "Abre la placa de video.",
+    "decision": "Queda."
+  },
+  "ferrous_gui": {
+    "capa": "Paneles viejos",
+    "estado": "juntar",
+    "hace": "Arma y muestra los paneles viejos.",
+    "decision": "Sacarlo del dibujo 3D: es lo que lo obliga a cargar paneles."
+  },
+  "ferrous_layout": {
+    "capa": "Paneles viejos",
+    "estado": "juntar",
+    "hace": "Acomoda los paneles viejos.",
+    "decision": "GUIMaker ya tiene el suyo."
+  },
+  "ferrous_pathtracer": {
+    "capa": "Dibujo y luz",
+    "estado": "juntar",
+    "hace": "Calcula la luz real.",
+    "decision": "Queda solo para calcular la luz y la imagen del PDF. Sus formas y materiales de obra pasan a KONCRETA.",
+    "rama": "feat/path-tracer"
+  },
+  "ferrous_pathtracer_web": {
+    "capa": "Entradas",
+    "estado": "juntar",
+    "hace": "Muestra el trazador en una página.",
+    "decision": "Unir con la salida web cuando el visor use el dibujo 3D.",
+    "rama": "feat/path-tracer"
+  },
+  "ferrous_reflection": {
+    "capa": "Sin uso",
+    "estado": "sin-uso",
+    "hace": "Lista las propiedades de un objeto.",
+    "decision": "Está declarado, pero ningún código lo usa."
+  },
+  "ferrous_render_graph": {
+    "capa": "Dibujo y luz",
+    "estado": "queda",
+    "hace": "Ordena los pasos del dibujo.",
+    "decision": "Queda."
+  },
+  "ferrous_renderer": {
+    "capa": "Dibujo y luz",
+    "estado": "juntar",
+    "hace": "Dibujo 3D: formas, PBR, sombras, transparencia, piezas repetidas.",
+    "decision": "Ampliar para recibir la luz guardada. Juntar materiales y fórmulas, y dejar de depender de los paneles."
+  },
+  "ferrous_state": {
+    "capa": "Sin uso",
+    "estado": "sin-uso",
+    "hace": "Avisa cuando un dato cambia.",
+    "decision": "Nadie lo usa. Los paneles viejos ya tienen esa función."
+  },
+  "ferrous_svg": {
+    "capa": "Archivos y letras",
+    "estado": "queda",
+    "hace": "Íconos SVG.",
+    "decision": "Queda."
+  },
+  "ferrous_ui_core": {
+    "capa": "Paneles viejos",
+    "estado": "juntar",
+    "hace": "El sistema de paneles viejo.",
+    "decision": "Pasar de a poco a GUIMaker lo que falte y dejar aquí solo los tipos básicos."
+  },
+  "ferrous_ui_macros": {
+    "capa": "Paneles viejos",
+    "estado": "juntar",
+    "hace": "Ayuda a escribir paneles viejos.",
+    "decision": "Se va junto con los paneles viejos."
+  },
+  "ferrous_ui_render": {
+    "capa": "Dibujo y luz",
+    "estado": "queda",
+    "hace": "Dibuja los paneles en pantalla.",
+    "decision": "Queda. Lo usan los dos sistemas de paneles."
+  },
+  "ferrous_voxels": {
+    "capa": "Dibujo y luz",
+    "estado": "queda",
+    "hace": "Mundos de bloques.",
+    "decision": "Nadie lo usa hoy, pero no está repetido. Se deja quieto."
+  },
+  "ferrous_web": {
+    "capa": "Entradas",
+    "estado": "juntar",
+    "hace": "El motor para páginas web.",
+    "decision": "Queda. Tiene medidas y colores definidos dos veces, y ninguna prueba."
+  },
+  "guimaker": {
+    "capa": "Paneles nuevos",
+    "estado": "queda",
+    "hace": "El sistema de paneles nuevo, el que usa KONCRETA.",
+    "decision": "Queda. Es el único sistema de paneles a futuro."
+  },
+  "guimaker_designer": {
+    "capa": "Paneles nuevos",
+    "estado": "queda",
+    "hace": "Diseñador visual de paneles.",
+    "decision": "Queda."
+  },
+  "guimaker_ferrous": {
+    "capa": "Paneles nuevos",
+    "estado": "queda",
+    "hace": "Conecta los paneles nuevos con el dibujo.",
+    "decision": "Queda."
+  },
+  "guimaker_gallery": {
+    "capa": "Paneles nuevos",
+    "estado": "queda",
+    "hace": "Muestrario y pruebas de los paneles.",
+    "decision": "Queda."
+  }
+}

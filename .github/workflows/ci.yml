@@ -29,6 +29,9 @@ jobs:
           python scripts/check_boundaries.py
           python -m unittest discover -s scripts/tests -p "test_check_boundaries.py"
 
+      - name: engine map (no new copies, no unreviewed dependencies)
+        run: python3 mapa/mapa.py --check
+
       - name: guimaker literal guard (no design literals outside the theme)
         run: |
           python scripts/check_guimaker_literals.py
