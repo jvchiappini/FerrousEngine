@@ -130,8 +130,19 @@ fn vs_main(
         clip_out = clip_b;
     }
     clip_out = vec4<f32>(corner_ndc * clip_out.w, clip_out.z, clip_out.w);
-    // Pull the line slightly toward the camera so it wins over the mesh face.
-    clip_out.z = clip_out.z - 0.0008 * clip_out.w;
+    // Pull the line toward the camera by one screen pixel in world space so
+    // it wins over the coplanar face without crossing solid thickness.
+    let world_h = camera.inv_view_proj * clip_out;
+    let world_v = world_h.xyz / world_h.w;
+    let pixel_clip = clip_out + vec4<f32>(2.0 / resolution.x * clip_out.w, 0.0, 0.0, 0.0);
+    let pixel_h = camera.inv_view_proj * pixel_clip;
+    let pixel_v = pixel_h.xyz / pixel_h.w;
+    let pixel_world = length(pixel_v - world_v);
+    let eye_vec = camera.eye.xyz - world_v;
+    let eye_dist = length(eye_vec);
+    let to_eye = select(vec3<f32>(0.0, 0.0, 1.0), eye_vec / eye_dist, eye_dist > 1e-6);
+    let pushed = camera.view_proj * vec4<f32>(world_v + to_eye * pixel_world, 1.0);
+    clip_out = vec4<f32>(corner_ndc * pushed.w, pushed.z, pushed.w);
     var out: VsOut;
     out.clip_pos = clip_out;
     out.color = input.color;
