@@ -4,12 +4,25 @@ use crate::geometry::{BimInstance, BimVertex};
 use crate::gpu_mesh::BimEdgeVertex;
 use crate::shaders;
 
+fn multisample(samples: u32) -> wgpu::MultisampleState {
+    if samples <= 1 {
+        wgpu::MultisampleState::default()
+    } else {
+        wgpu::MultisampleState {
+            count: samples,
+            mask: !0,
+            alpha_to_coverage_enabled: false,
+        }
+    }
+}
+
 /// Main lit PBR pipeline (camera uniform + shadow group, mesh + instance VBs).
 pub fn build_mesh_pipeline(
     device: &wgpu::Device,
     camera_layout: &wgpu::BindGroupLayout,
     shadow_layout: &wgpu::BindGroupLayout,
     format: wgpu::TextureFormat,
+    samples: u32,
 ) -> wgpu::RenderPipeline {
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("BIM mesh shader"),
@@ -52,7 +65,7 @@ pub fn build_mesh_pipeline(
             stencil: wgpu::StencilState::default(),
             bias: wgpu::DepthBiasState::default(),
         }),
-        multisample: wgpu::MultisampleState::default(),
+        multisample: multisample(samples),
         multiview: None,
         cache: None,
     })
@@ -63,6 +76,7 @@ pub fn build_edge_pipeline(
     device: &wgpu::Device,
     camera_layout: &wgpu::BindGroupLayout,
     format: wgpu::TextureFormat,
+    samples: u32,
 ) -> wgpu::RenderPipeline {
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("BIM edge shader"),
@@ -105,7 +119,7 @@ pub fn build_edge_pipeline(
             stencil: wgpu::StencilState::default(),
             bias: wgpu::DepthBiasState::default(),
         }),
-        multisample: wgpu::MultisampleState::default(),
+        multisample: multisample(samples),
         multiview: None,
         cache: None,
     })
@@ -119,6 +133,7 @@ pub fn build_cap_stencil_pipeline(
     camera_layout: &wgpu::BindGroupLayout,
     shadow_layout: &wgpu::BindGroupLayout,
     format: wgpu::TextureFormat,
+    samples: u32,
 ) -> wgpu::RenderPipeline {
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("BIM cap stencil shader"),
@@ -176,7 +191,7 @@ pub fn build_cap_stencil_pipeline(
             },
             bias: wgpu::DepthBiasState::default(),
         }),
-        multisample: wgpu::MultisampleState::default(),
+        multisample: multisample(samples),
         multiview: None,
         cache: None,
     })
@@ -189,6 +204,7 @@ pub fn build_cap_fill_pipeline(
     device: &wgpu::Device,
     cap_layout: &wgpu::BindGroupLayout,
     format: wgpu::TextureFormat,
+    samples: u32,
 ) -> wgpu::RenderPipeline {
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("BIM cap fill shader"),
@@ -242,7 +258,7 @@ pub fn build_cap_fill_pipeline(
             },
             bias: wgpu::DepthBiasState::default(),
         }),
-        multisample: wgpu::MultisampleState::default(),
+        multisample: multisample(samples),
         multiview: None,
         cache: None,
     })
@@ -290,7 +306,7 @@ pub fn build_id_pipeline(
         },
         depth_stencil: Some(wgpu::DepthStencilState {
             format: wgpu::TextureFormat::Depth24PlusStencil8,
-            depth_write_enabled: false,
+            depth_write_enabled: true,
             depth_compare: wgpu::CompareFunction::LessEqual,
             stencil: wgpu::StencilState::default(),
             bias: wgpu::DepthBiasState::default(),
@@ -350,7 +366,7 @@ pub fn build_shadow_pipeline(
     })
 }
 
-/// All pipelines built for the BIM pass set.
+/// All pipelines built for one sample count; rebuilt when MSAA changes.
 pub struct BimPipelines {
     pub mesh: wgpu::RenderPipeline,
     pub edge: wgpu::RenderPipeline,
@@ -367,12 +383,19 @@ impl BimPipelines {
         shadow_layout: &wgpu::BindGroupLayout,
         cap_layout: &wgpu::BindGroupLayout,
         format: wgpu::TextureFormat,
+        samples: u32,
     ) -> Self {
         Self {
-            mesh: build_mesh_pipeline(device, camera_layout, shadow_layout, format),
-            edge: build_edge_pipeline(device, camera_layout, format),
-            cap_stencil: build_cap_stencil_pipeline(device, camera_layout, shadow_layout, format),
-            cap_fill: build_cap_fill_pipeline(device, cap_layout, format),
+            mesh: build_mesh_pipeline(device, camera_layout, shadow_layout, format, samples),
+            edge: build_edge_pipeline(device, camera_layout, format, samples),
+            cap_stencil: build_cap_stencil_pipeline(
+                device,
+                camera_layout,
+                shadow_layout,
+                format,
+                samples,
+            ),
+            cap_fill: build_cap_fill_pipeline(device, cap_layout, format, samples),
             id: build_id_pipeline(device, camera_layout),
             shadow: build_shadow_pipeline(device, camera_layout),
         }

@@ -45,9 +45,7 @@ fn simple_box_scene() -> BimScene {
         metallic: 0.0,
         emissive: 0.0,
     });
-    scene
-        .add_box_local(7, Vec3::ZERO, Vec3::ONE, mat)
-        .unwrap();
+    scene.add_box_local(7, Vec3::ZERO, Vec3::ONE, mat).unwrap();
     scene
         .add_box_local(8, Vec3::new(3.0, 0.0, 0.0), Vec3::ONE, mat)
         .unwrap();
@@ -93,9 +91,7 @@ fn clip_plane_cap_fills_cut_face() {
         metallic: 0.0,
         emissive: 0.0,
     });
-    scene
-        .add_box_local(1, Vec3::ZERO, Vec3::ONE, mat)
-        .unwrap();
+    scene.add_box_local(1, Vec3::ZERO, Vec3::ONE, mat).unwrap();
     let mut camera = BimCamera::new(W as f32 / H as f32);
     camera.set_target(Vec3::ZERO);
     camera.set_distance(8.0);
@@ -110,10 +106,9 @@ fn clip_plane_cap_fills_cut_face() {
         "uncut face should be neutral grey, got {before:?}"
     );
 
-    harness.renderer.set_clip_planes(&[ClipPlane::new(
-        Vec3::new(1.0, 0.0, 0.0),
-        Vec3::ZERO,
-    )]);
+    harness
+        .renderer
+        .set_clip_planes(&[ClipPlane::new(Vec3::new(1.0, 0.0, 0.0), Vec3::ZERO)]);
     harness.render(&mut scene, &core);
     harness.read_pixels_into(&mut pixels).unwrap();
     let after = pixel(&pixels, W / 2, H / 2);
@@ -272,4 +267,39 @@ fn utm_seven_million_scene_stays_local_and_pickable() {
         .request_pick(px.x as u32, px.y as u32)
         .unwrap();
     assert_eq!(poll_pick(&mut harness, &scene), Some(11));
+}
+
+#[test]
+fn msaa_toggle_keeps_id_pick_working() {
+    let Some(mut harness) = harness() else {
+        return;
+    };
+    let mut scene = simple_box_scene();
+    let mut camera = BimCamera::new(W as f32 / H as f32);
+    camera.set_target(Vec3::ZERO);
+    camera.set_distance(9.0);
+    camera.set_standard_view(StandardView::Front);
+    let core = camera.to_core_camera();
+    let viewport = Vec2::new(W as f32, H as f32);
+    let px = camera
+        .project_pixel(Vec3::new(0.0, 0.0, 1.0), viewport)
+        .unwrap();
+
+    harness.renderer.set_msaa_samples(4);
+    assert_eq!(harness.renderer.msaa_samples(), 4);
+    harness.render(&mut scene, &core);
+    harness
+        .renderer
+        .request_pick(px.x as u32, px.y as u32)
+        .unwrap();
+    assert_eq!(poll_pick(&mut harness, &scene), Some(7));
+
+    harness.renderer.set_msaa_samples(1);
+    assert_eq!(harness.renderer.msaa_samples(), 1);
+    harness.render(&mut scene, &core);
+    harness
+        .renderer
+        .request_pick(px.x as u32, px.y as u32)
+        .unwrap();
+    assert_eq!(poll_pick(&mut harness, &scene), Some(7));
 }

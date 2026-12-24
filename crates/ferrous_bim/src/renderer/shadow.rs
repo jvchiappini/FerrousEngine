@@ -61,7 +61,7 @@ impl BimRenderer {
             occlusion_query_set: None,
             timestamp_writes: None,
         });
-        pass.set_pipeline(&self.shadow_pipeline);
+        pass.set_pipeline(&self.pipelines.shadow);
         pass.set_bind_group(0, &self.shadow_camera_bind_group, &[]);
         for (id, batch) in self.gpu_batches.iter().enumerate() {
             if let Some((mesh, instance_buffer)) = self.drawable(id, batch) {

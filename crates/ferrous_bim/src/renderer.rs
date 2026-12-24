@@ -6,16 +6,10 @@ use std::sync::Arc;
 use ferrous_core::scene::Camera;
 
 use crate::clip::{ClipPlane, MAX_CLIP_PLANES};
-use crate::gpu_helpers::{
-    create_depth, create_id_texture, create_shadow_map, create_shadow_sampler, depth_attachment,
-    shadow_layout, uniform_layout, SHADOW_SIZE,
-};
+use crate::gpu_helpers::{create_id_texture, depth_attachment, SHADOW_SIZE};
 use crate::gpu_mesh::{BatchUploadStats, GpuBatch, GpuMesh};
 use crate::id_readback::{IdReadback, PickError, DEFAULT_PICK_SLOTS};
-use crate::pipelines::{
-    build_cap_fill_pipeline, build_cap_stencil_pipeline, build_edge_pipeline, build_id_pipeline,
-    build_mesh_pipeline, build_shadow_pipeline,
-};
+use crate::pipelines::BimPipelines;
 use crate::scene::BimScene;
 use crate::uniforms::{BimCameraUniform, BimLighting, ShadowUniform};
 
@@ -23,7 +17,23 @@ pub(super) const CAP_PLANE_STRIDE: u64 = 256;
 
 mod frame;
 mod passes;
+mod setup;
 mod shadow;
+mod targets;
+
+use targets::RenderTargets;
+
+/// Default MSAA sample count (off); enable 4x explicitly with
+/// `set_msaa_samples(4)` or `new_with_msaa(..., 4)` on capable devices.
+pub const DEFAULT_MSAA_SAMPLES: u32 = 1;
+
+fn normalize_msaa(samples: u32) -> u32 {
+    if samples <= 1 {
+        1
+    } else {
+        4
+    }
+}
 
 /// Hardware-independent counters for one BIM frame.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -61,20 +71,18 @@ pub struct BimRenderer {
     camera_bind_group: wgpu::BindGroup,
     cap_bind_group: wgpu::BindGroup,
     plane_buffer: wgpu::Buffer,
-    pipeline: wgpu::RenderPipeline,
-    edge_pipeline: wgpu::RenderPipeline,
-    cap_stencil_pipeline: wgpu::RenderPipeline,
-    cap_fill_pipeline: wgpu::RenderPipeline,
-    id_pipeline: wgpu::RenderPipeline,
-    shadow_pipeline: wgpu::RenderPipeline,
+    camera_layout: wgpu::BindGroupLayout,
+    shadow_layout: wgpu::BindGroupLayout,
+    cap_layout: wgpu::BindGroupLayout,
+    msaa_samples: u32,
+    pipelines: BimPipelines,
     _shadow_texture: wgpu::Texture,
     shadow_view: wgpu::TextureView,
     shadow_bind_group: wgpu::BindGroup,
     shadow_uniform_buffer: wgpu::Buffer,
     shadow_camera_buffer: wgpu::Buffer,
     shadow_camera_bind_group: wgpu::BindGroup,
-    depth_texture: wgpu::Texture,
-    depth_view: wgpu::TextureView,
+    targets: RenderTargets,
     id_texture: wgpu::Texture,
     id_view: wgpu::TextureView,
     id_readback: IdReadback,
@@ -95,7 +103,7 @@ pub struct BimRenderer {
 }
 
 impl BimRenderer {
-    /// Builds the pipelines and GPU state for `width × height`.
+    /// Builds the renderer with the default MSAA setting (off).
     pub fn new(
         device: Arc<wgpu::Device>,
         queue: Arc<wgpu::Queue>,
@@ -103,131 +111,30 @@ impl BimRenderer {
         width: u32,
         height: u32,
     ) -> Self {
-        let camera_layout = uniform_layout(&device, "BIM camera layout", false);
-        let shadow_layout = shadow_layout(&device);
-        let cap_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("BIM cap layout"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: true,
-                        min_binding_size: wgpu::BufferSize::new(16),
-                    },
-                    count: None,
-                },
-            ],
-        });
-        let initial =
-            BimCameraUniform::from_camera(&Camera::new(), width, height, &BimLighting::default());
-        let camera_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("BIM camera uniform"),
-            size: std::mem::size_of::<BimCameraUniform>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        queue.write_buffer(&camera_buffer, 0, bytemuck::bytes_of(&initial));
-        let camera_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("BIM camera bind group"),
-            layout: &camera_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: camera_buffer.as_entire_binding(),
-            }],
-        });
-        let plane_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("BIM clip plane uniforms"),
-            size: CAP_PLANE_STRIDE * MAX_CLIP_PLANES as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let cap_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("BIM cap bind group"),
-            layout: &cap_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: camera_buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                        buffer: &plane_buffer,
-                        offset: 0,
-                        size: wgpu::BufferSize::new(16),
-                    }),
-                },
-            ],
-        });
-        let pipeline = build_mesh_pipeline(&device, &camera_layout, &shadow_layout, format);
-        let edge_pipeline = build_edge_pipeline(&device, &camera_layout, format);
-        let cap_stencil_pipeline =
-            build_cap_stencil_pipeline(&device, &camera_layout, &shadow_layout, format);
-        let cap_fill_pipeline = build_cap_fill_pipeline(&device, &cap_layout, format);
-        let id_pipeline = build_id_pipeline(&device, &camera_layout);
-        let shadow_pipeline = build_shadow_pipeline(&device, &camera_layout);
-        let (shadow_texture, shadow_view) = create_shadow_map(&device);
-        let shadow_sampler = create_shadow_sampler(&device);
-        let shadow_uniform_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("BIM shadow uniform"),
-            size: std::mem::size_of::<ShadowUniform>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let initial_shadow = ShadowUniform {
-            light_view_proj: glam::Mat4::IDENTITY.to_cols_array_2d(),
-            params: [0.0; 4],
-        };
-        queue.write_buffer(
-            &shadow_uniform_buffer,
-            0,
-            bytemuck::bytes_of(&initial_shadow),
+        Self::new_with_msaa(device, queue, format, width, height, DEFAULT_MSAA_SAMPLES)
+    }
+
+    /// Builds the pipelines and GPU state for `width × height` with a chosen
+    /// MSAA sample count (1 = off, 4 = 4x; other values snap to 1 or 4).
+    pub fn new_with_msaa(
+        device: Arc<wgpu::Device>,
+        queue: Arc<wgpu::Queue>,
+        format: wgpu::TextureFormat,
+        width: u32,
+        height: u32,
+        samples: u32,
+    ) -> Self {
+        let samples = normalize_msaa(samples);
+        let resources = setup::create_resources(&device, &queue, width, height);
+        let pipelines = BimPipelines::new(
+            &device,
+            &resources.camera_layout,
+            &resources.shadow_layout,
+            &resources.cap_layout,
+            format,
+            samples,
         );
-        let shadow_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("BIM shadow bind group"),
-            layout: &shadow_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: shadow_uniform_buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&shadow_sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::TextureView(&shadow_view),
-                },
-            ],
-        });
-        let shadow_camera_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("BIM shadow camera uniform"),
-            size: std::mem::size_of::<BimCameraUniform>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let shadow_camera_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("BIM shadow camera bind group"),
-            layout: &camera_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: shadow_camera_buffer.as_entire_binding(),
-            }],
-        });
-        let (depth_texture, depth_view) = create_depth(&device, width, height);
+        let targets = RenderTargets::new(&device, format, width, height, samples);
         let (id_texture, id_view) = create_id_texture(&device, width, height);
         let id_readback = IdReadback::new(&device, DEFAULT_PICK_SLOTS);
         Self {
@@ -236,24 +143,22 @@ impl BimRenderer {
             format,
             width,
             height,
-            camera_buffer,
-            camera_bind_group,
-            cap_bind_group,
-            plane_buffer,
-            pipeline,
-            edge_pipeline,
-            cap_stencil_pipeline,
-            cap_fill_pipeline,
-            id_pipeline,
-            shadow_pipeline,
-            _shadow_texture: shadow_texture,
-            shadow_view,
-            shadow_bind_group,
-            shadow_uniform_buffer,
-            shadow_camera_buffer,
-            shadow_camera_bind_group,
-            depth_texture,
-            depth_view,
+            camera_buffer: resources.camera_buffer,
+            camera_bind_group: resources.camera_bind_group,
+            cap_bind_group: resources.cap_bind_group,
+            plane_buffer: resources.plane_buffer,
+            camera_layout: resources.camera_layout,
+            shadow_layout: resources.shadow_layout,
+            cap_layout: resources.cap_layout,
+            msaa_samples: samples,
+            pipelines,
+            _shadow_texture: resources.shadow_texture,
+            shadow_view: resources.shadow_view,
+            shadow_bind_group: resources.shadow_bind_group,
+            shadow_uniform_buffer: resources.shadow_uniform_buffer,
+            shadow_camera_buffer: resources.shadow_camera_buffer,
+            shadow_camera_bind_group: resources.shadow_camera_bind_group,
+            targets,
             id_texture,
             id_view,
             id_readback,
@@ -276,6 +181,31 @@ impl BimRenderer {
 
     pub fn format(&self) -> wgpu::TextureFormat {
         self.format
+    }
+
+    /// Current MSAA sample count (1 or 4).
+    pub fn msaa_samples(&self) -> u32 {
+        self.msaa_samples
+    }
+
+    /// Enables (4) or disables (1) MSAA. Pipelines and targets are rebuilt.
+    pub fn set_msaa_samples(&mut self, samples: u32) {
+        let samples = normalize_msaa(samples);
+        if samples == self.msaa_samples {
+            return;
+        }
+        self.msaa_samples = samples;
+        self.pipelines = BimPipelines::new(
+            &self.device,
+            &self.camera_layout,
+            &self.shadow_layout,
+            &self.cap_layout,
+            self.format,
+            samples,
+        );
+        self.targets =
+            RenderTargets::new(&self.device, self.format, self.width, self.height, samples);
+        self.mark_dirty();
     }
     pub fn width(&self) -> u32 {
         self.width
@@ -401,9 +331,7 @@ impl BimRenderer {
         }
         self.width = width;
         self.height = height;
-        let (texture, view) = create_depth(device, width, height);
-        self.depth_texture = texture;
-        self.depth_view = view;
+        self.targets = RenderTargets::new(device, self.format, width, height, self.msaa_samples);
         let (id_texture, id_view) = create_id_texture(device, width, height);
         self.id_texture = id_texture;
         self.id_view = id_view;
@@ -416,7 +344,7 @@ impl BimRenderer {
             + self.plane_buffer.size()
             + self.shadow_uniform_buffer.size()
             + self.shadow_camera_buffer.size();
-        let depth = (self.width as u64) * (self.height as u64) * 4;
+        let render_targets = self.targets.gpu_bytes();
         let id_buffer = (self.width as u64) * (self.height as u64) * 4;
         let shadow = (SHADOW_SIZE as u64) * (SHADOW_SIZE as u64) * 4;
         let meshes: u64 = self
@@ -426,6 +354,6 @@ impl BimRenderer {
             .map(|m| m.gpu_bytes())
             .sum();
         let batches: u64 = self.gpu_batches.iter().map(|b| b.gpu_bytes()).sum();
-        camera + depth + id_buffer + shadow + meshes + batches
+        camera + render_targets + id_buffer + shadow + meshes + batches
     }
 }

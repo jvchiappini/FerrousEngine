@@ -8,21 +8,22 @@ impl BimRenderer {
         clear: wgpu::Color,
         stats: &mut BimFrameStats,
     ) {
+        let color_view = self.targets.main_color_view(target_view);
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("BIM main pass"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: target_view,
+                view: color_view,
                 resolve_target: None,
                 ops: wgpu::Operations {
                     load: wgpu::LoadOp::Clear(clear),
                     store: wgpu::StoreOp::Store,
                 },
             })],
-            depth_stencil_attachment: Some(depth_attachment(&self.depth_view, true)),
+            depth_stencil_attachment: Some(depth_attachment(&self.targets.depth_view, true)),
             occlusion_query_set: None,
             timestamp_writes: None,
         });
-        pass.set_pipeline(&self.pipeline);
+        pass.set_pipeline(&self.pipelines.mesh);
         pass.set_bind_group(0, &self.camera_bind_group, &[]);
         pass.set_bind_group(1, &self.shadow_bind_group, &[]);
         for (id, batch) in self.gpu_batches.iter().enumerate() {
@@ -39,6 +40,8 @@ impl BimRenderer {
     }
 
     pub(super) fn encode_id(&self, encoder: &mut wgpu::CommandEncoder, stats: &mut BimFrameStats) {
+        let id_depth = self.targets.id_depth_view();
+        let clear_depth = self.targets.id_depth_needs_clear();
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("BIM id pass"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -49,11 +52,11 @@ impl BimRenderer {
                     store: wgpu::StoreOp::Store,
                 },
             })],
-            depth_stencil_attachment: Some(depth_attachment(&self.depth_view, false)),
+            depth_stencil_attachment: Some(depth_attachment(id_depth, clear_depth)),
             occlusion_query_set: None,
             timestamp_writes: None,
         });
-        pass.set_pipeline(&self.id_pipeline);
+        pass.set_pipeline(&self.pipelines.id);
         pass.set_bind_group(0, &self.camera_bind_group, &[]);
         for (id, batch) in self.gpu_batches.iter().enumerate() {
             if let Some((mesh, instance_buffer)) = self.drawable(id, batch) {
@@ -72,11 +75,12 @@ impl BimRenderer {
         target_view: &wgpu::TextureView,
         stats: &mut BimFrameStats,
     ) {
+        let color_view = self.targets.main_color_view(target_view);
         for (plane_index, _) in self.clip_planes.iter().enumerate() {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("BIM clip cap pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: target_view,
+                    view: color_view,
                     resolve_target: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Load,
@@ -84,7 +88,7 @@ impl BimRenderer {
                     },
                 })],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &self.depth_view,
+                    view: &self.targets.depth_view,
                     depth_ops: Some(wgpu::Operations {
                         load: wgpu::LoadOp::Load,
                         store: wgpu::StoreOp::Store,
@@ -97,7 +101,7 @@ impl BimRenderer {
                 occlusion_query_set: None,
                 timestamp_writes: None,
             });
-            pass.set_pipeline(&self.cap_stencil_pipeline);
+            pass.set_pipeline(&self.pipelines.cap_stencil);
             pass.set_bind_group(0, &self.camera_bind_group, &[]);
             pass.set_bind_group(1, &self.shadow_bind_group, &[]);
             for (id, batch) in self.gpu_batches.iter().enumerate() {
@@ -108,7 +112,7 @@ impl BimRenderer {
                     pass.draw_indexed(0..mesh.index_count, 0, 0..batch.count);
                 }
             }
-            pass.set_pipeline(&self.cap_fill_pipeline);
+            pass.set_pipeline(&self.pipelines.cap_fill);
             pass.set_bind_group(
                 0,
                 &self.cap_bind_group,
@@ -125,21 +129,23 @@ impl BimRenderer {
         target_view: &wgpu::TextureView,
         stats: &mut BimFrameStats,
     ) {
+        let color_view = self.targets.main_color_view(target_view);
+        let resolve = self.targets.resolve_target(target_view);
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("BIM edge pass"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: target_view,
-                resolve_target: None,
+                view: color_view,
+                resolve_target: resolve,
                 ops: wgpu::Operations {
                     load: wgpu::LoadOp::Load,
                     store: wgpu::StoreOp::Store,
                 },
             })],
-            depth_stencil_attachment: Some(depth_attachment(&self.depth_view, false)),
+            depth_stencil_attachment: Some(depth_attachment(&self.targets.depth_view, false)),
             occlusion_query_set: None,
             timestamp_writes: None,
         });
-        pass.set_pipeline(&self.edge_pipeline);
+        pass.set_pipeline(&self.pipelines.edge);
         pass.set_bind_group(0, &self.camera_bind_group, &[]);
         for (id, batch) in self.gpu_batches.iter().enumerate() {
             if batch.count == 0 {
