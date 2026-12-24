@@ -41,8 +41,21 @@ impl BimRenderer {
     }
 
     pub(super) fn encode_id(&self, encoder: &mut wgpu::CommandEncoder, stats: &mut BimFrameStats) {
-        let id_depth = self.targets.id_depth_view();
-        let clear_depth = self.targets.id_depth_needs_clear();
+        self.encode_id_with(
+            encoder,
+            self.targets.id_depth_view(),
+            self.targets.id_depth_needs_clear(),
+            stats,
+        );
+    }
+
+    pub(super) fn encode_id_with(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        id_depth: &wgpu::TextureView,
+        clear_depth: bool,
+        stats: &mut BimFrameStats,
+    ) {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("BIM id pass"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -200,6 +213,15 @@ impl BimRenderer {
         pass.set_pipeline(&self.pipelines.blend);
         pass.set_bind_group(0, &self.camera_bind_group, &[]);
         pass.set_bind_group(1, &self.shadow_bind_group, &[]);
+        self.draw_transparent(&mut pass, items, stats);
+    }
+
+    pub(super) fn draw_transparent(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        items: &[TransparentInstance],
+        stats: &mut BimFrameStats,
+    ) {
         for item in items {
             let Some(mesh) = self.gpu_meshes.get(item.batch).and_then(|m| m.as_ref()) else {
                 continue;

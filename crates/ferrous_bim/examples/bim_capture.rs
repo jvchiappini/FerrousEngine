@@ -43,6 +43,7 @@ fn build_scene(box_count: usize) -> (BimScene, f32) {
             metallic: 0.05,
             emissive: 0.0,
             alpha_mode: ferrous_core::scene::AlphaMode::Opaque,
+            finish: Default::default(),
         });
     }
     let boxes = box_scene(box_count, 4);
@@ -64,6 +65,7 @@ fn build_scene(box_count: usize) -> (BimScene, f32) {
         metallic: 0.0,
         emissive: 0.0,
         alpha_mode: ferrous_core::scene::AlphaMode::Opaque,
+        finish: Default::default(),
     });
     scene
         .add_box_local(

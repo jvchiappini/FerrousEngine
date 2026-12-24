@@ -79,7 +79,7 @@ fn fs_main(input: VsOut) -> @location(0) vec4<f32> {
             break;
         }
         let plane = camera.clip_planes[i];
-        if (dot(plane.xyz, input.world_pos) - plane.w > 0.0) {
+        if ((input.flags & 8u) == 0u && dot(plane.xyz, input.world_pos) - plane.w > 0.0) {
             discard;
         }
     }

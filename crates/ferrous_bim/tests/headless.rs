@@ -45,6 +45,7 @@ fn simple_box_scene() -> BimScene {
         metallic: 0.0,
         emissive: 0.0,
         alpha_mode: ferrous_core::scene::AlphaMode::Opaque,
+        finish: Default::default(),
     });
     scene.add_box_local(7, Vec3::ZERO, Vec3::ONE, mat).unwrap();
     scene
@@ -92,6 +93,7 @@ fn clip_plane_cap_fills_cut_face() {
         metallic: 0.0,
         emissive: 0.0,
         alpha_mode: ferrous_core::scene::AlphaMode::Opaque,
+        finish: Default::default(),
     });
     scene.add_box_local(1, Vec3::ZERO, Vec3::ONE, mat).unwrap();
     let mut camera = BimCamera::new(W as f32 / H as f32);
@@ -155,7 +157,7 @@ fn on_demand_skips_unchanged_and_shadow_on_camera_only() {
         .render_if_dirty(&mut scene, &moved_core)
         .expect("scene change must redraw");
     assert!(scene_change.shadow_rendered && scene_change.color_rendered);
-    assert_eq!(scene_change.upload_bytes, 112);
+    assert_eq!(scene_change.upload_bytes, 128);
     assert!(harness.render_if_dirty(&mut scene, &moved_core).is_none());
 
     harness.renderer.set_selected(Some(7));
@@ -178,6 +180,7 @@ fn shadow_map_darkens_ground_behind_box() {
         metallic: 0.0,
         emissive: 0.0,
         alpha_mode: ferrous_core::scene::AlphaMode::Opaque,
+        finish: Default::default(),
     });
     let box_mat = scene.add_material(BimMaterial {
         base_color: [0.55, 0.42, 0.30, 1.0],
@@ -185,6 +188,7 @@ fn shadow_map_darkens_ground_behind_box() {
         metallic: 0.0,
         emissive: 0.0,
         alpha_mode: ferrous_core::scene::AlphaMode::Opaque,
+        finish: Default::default(),
     });
     scene
         .add_box_local(
@@ -249,6 +253,7 @@ fn utm_seven_million_scene_stays_local_and_pickable() {
         metallic: 0.0,
         emissive: 0.0,
         alpha_mode: ferrous_core::scene::AlphaMode::Opaque,
+        finish: Default::default(),
     });
     scene
         .add_box_world(
@@ -321,6 +326,7 @@ fn transparent_shell_blends_and_does_not_block_pick_with_cut() {
         metallic: 0.0,
         emissive: 0.0,
         alpha_mode: ferrous_core::scene::AlphaMode::Opaque,
+        finish: Default::default(),
     });
     let shell = scene.add_material(BimMaterial {
         base_color: [0.18, 0.45, 0.95, 0.35],
@@ -328,6 +334,7 @@ fn transparent_shell_blends_and_does_not_block_pick_with_cut() {
         metallic: 0.0,
         emissive: 0.0,
         alpha_mode: ferrous_core::scene::AlphaMode::Blend,
+        finish: Default::default(),
     });
     scene
         .add_box_local(1, Vec3::ZERO, Vec3::splat(0.7), inner)

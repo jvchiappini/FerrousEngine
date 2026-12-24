@@ -3,7 +3,7 @@
 //! Element transforms are stored as double-precision world centres; the GPU
 //! instance matrix is built from the `LocalOrigin` so UTM-sized coordinates
 //! never reach `f32` untranslated. Every mutation marks only the affected
-//! batch slot, which is what lets the renderer upload one element's 112-byte
+//! batch slot, which is what lets the renderer upload one element's 128-byte
 //! instance instead of the whole scene.
 
 use std::collections::HashMap;
@@ -12,31 +12,15 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use glam::{Mat4, Quat, Vec3};
 
 use crate::batch::MeshBatchCpu;
-use crate::geometry::{BimInstance, BimMesh, FLAG_ALPHA_MASK, FLAG_BLEND, FLAG_VISIBLE};
+use crate::geometry::{
+    BimInstance, BimMesh, FLAG_ALPHA_MASK, FLAG_BLEND, FLAG_UNCLIPPED, FLAG_VISIBLE,
+};
 use crate::transform::LocalOrigin;
 use ferrous_core::scene::AlphaMode;
 
-/// Surface material used by BIM elements.
-#[derive(Debug, Clone, PartialEq)]
-pub struct BimMaterial {
-    pub base_color: [f32; 4],
-    pub metallic: f32,
-    pub roughness: f32,
-    pub emissive: f32,
-    pub alpha_mode: AlphaMode,
-}
+mod material;
 
-impl Default for BimMaterial {
-    fn default() -> Self {
-        Self {
-            base_color: [0.72, 0.72, 0.70, 1.0],
-            metallic: 0.0,
-            roughness: 0.7,
-            emissive: 0.0,
-            alpha_mode: AlphaMode::Opaque,
-        }
-    }
-}
+pub use material::{BimMaterial, Finish};
 
 /// Process-wide mesh revision so a new scene never reuses a revision the
 /// renderer already uploaded for different geometry.
@@ -63,6 +47,8 @@ pub struct BimElement {
     pub rotation: Quat,
     pub material: u32,
     pub visible: bool,
+    /// Whether clip planes cut this element.
+    pub clipped: bool,
     pub(crate) batch_slot: u32,
 }
 
@@ -235,6 +221,7 @@ impl BimScene {
             rotation,
             material,
             visible: true,
+            clipped: true,
             batch_slot: slot,
         });
         self.index_by_id.insert(id, index);
@@ -321,6 +308,49 @@ impl BimScene {
         true
     }
 
+    /// Chooses whether the clip planes cut one element.
+    pub fn set_element_clipped(&mut self, id: u64, clipped: bool) -> bool {
+        let Some(&index) = self.index_by_id.get(&id) else {
+            return false;
+        };
+        self.elements[index].clipped = clipped;
+        self.mark_element_dirty(index);
+        self.touch();
+        true
+    }
+
+    /// Bounds of the visible elements that are transparent, or of those that
+    /// are not; `None` when there is nothing of that kind.
+    pub fn visible_bounds(&self, transparent: bool) -> Option<(Vec3, Vec3)> {
+        self.elements
+            .iter()
+            .filter(|e| e.visible)
+            .filter(|e| {
+                let material = self.materials.get(e.material as usize);
+                material.is_some_and(|m| m.alpha_mode == AlphaMode::Blend) == transparent
+            })
+            .map(|e| self.element_bounds(e))
+            .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
+    }
+
+    fn element_bounds(&self, element: &BimElement) -> (Vec3, Vec3) {
+        let c = self.origin.to_local(element.world_center);
+        if element.mesh != 0 {
+            if let Some(entry) = self.meshes.get(element.mesh as usize) {
+                let mut min = Vec3::splat(f32::INFINITY);
+                let mut max = Vec3::splat(f32::NEG_INFINITY);
+                for v in &entry.mesh.vertices {
+                    let p = c + element.rotation * (Vec3::from_array(v.position) * element.scale);
+                    min = min.min(p);
+                    max = max.max(p);
+                }
+                return (min, max);
+            }
+        }
+        let half = element.scale.abs();
+        (c - half, c + half)
+    }
+
     /// Maps a 1-based id-buffer pick value back to the element id. Pick 0 is
     /// background.
     pub fn element_id_by_pick(&self, pick: u32) -> Option<u64> {
@@ -349,25 +379,9 @@ impl BimScene {
         let mut min = Vec3::splat(f32::INFINITY);
         let mut max = Vec3::splat(f32::NEG_INFINITY);
         for element in &self.elements {
-            let c = self.origin.to_local(element.world_center);
-            if element.mesh != 0 {
-                if let Some(entry) = self.meshes.get(element.mesh as usize) {
-                    for v in &entry.mesh.vertices {
-                        let p =
-                            c + element.rotation * (Vec3::from_array(v.position) * element.scale);
-                        min = min.min(p);
-                        max = max.max(p);
-                    }
-                    continue;
-                }
-            }
-            let half = Vec3::new(
-                element.scale.x.abs(),
-                element.scale.y.abs(),
-                element.scale.z.abs(),
-            );
-            min = min.min(c - half);
-            max = max.max(c + half);
+            let (low, high) = self.element_bounds(element);
+            min = min.min(low);
+            max = max.max(high);
         }
         if self.elements.is_empty() {
             None
@@ -407,6 +421,9 @@ impl BimScene {
         if element.visible {
             flags |= FLAG_VISIBLE;
         }
+        if !element.clipped {
+            flags |= FLAG_UNCLIPPED;
+        }
         let mut alpha_cutoff = 0.0f32;
         match material.alpha_mode {
             AlphaMode::Opaque => {}
@@ -432,6 +449,12 @@ impl BimScene {
                 (element.id >> 32) as u32,
                 flags,
                 (index + 1) as u32,
+            ],
+            finish: [
+                material.finish.grain_m,
+                material.finish.mottling,
+                material.finish.relief,
+                material.finish.rib_pitch_m,
             ],
         }
     }

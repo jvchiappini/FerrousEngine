@@ -1,7 +1,7 @@
 //! Step 2 benchmark: the BIM path with the same 5 000 / 20 000 box scene.
 //!
 //! Reports CPU ms/frame, draw calls, GPU bytes, steady-state upload bytes and
-//! the bytes uploaded when one element changes (expected: one 112-byte slot).
+//! the bytes uploaded when one element changes (expected: one 128-byte slot).
 
 use std::time::Instant;
 
@@ -30,6 +30,7 @@ fn palette() -> [BimMaterial; 4] {
         metallic: 0.05,
         emissive: 0.0,
         alpha_mode: ferrous_core::scene::AlphaMode::Opaque,
+        finish: Default::default(),
     })
 }
 

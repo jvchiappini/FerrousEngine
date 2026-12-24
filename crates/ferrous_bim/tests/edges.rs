@@ -23,6 +23,7 @@ fn box_scene() -> BimScene {
         metallic: 0.0,
         emissive: 0.0,
         alpha_mode: AlphaMode::Opaque,
+        finish: Default::default(),
     });
     scene
         .add_element(1, 0, [0.0, 0.0, 0.0], HALF, Quat::from_rotation_y(YAW), mat)

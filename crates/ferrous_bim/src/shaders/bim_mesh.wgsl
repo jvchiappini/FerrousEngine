@@ -75,20 +75,6 @@ fn vs_main(input: VsIn) -> VsOut {
     return out;
 }
 
-fn is_clipped(world_pos: vec3<f32>) -> bool {
-    let clip_count = u32(camera.params.w);
-    for (var i: u32 = 0u; i < 8u; i = i + 1u) {
-        if (i >= clip_count) {
-            break;
-        }
-        let plane = camera.clip_planes[i];
-        if (dot(plane.xyz, world_pos) - plane.w > 0.0) {
-            return true;
-        }
-    }
-    return false;
-}
-
 fn shade(input: VsOut) -> vec4<f32> {
     let n = normalize(input.world_normal);
     let l = normalize(camera.light_dir.xyz);
@@ -159,7 +145,7 @@ fn fs_main(input: VsOut) -> @location(0) vec4<f32> {
     if ((flags & 4u) != 0u && input.color.a < input.params.w) {
         discard;
     }
-    if (is_clipped(input.world_pos)) {
+    if (is_clipped(input.world_pos, input.ids.z)) {
         discard;
     }
     return shade(input);
@@ -170,7 +156,7 @@ fn fs_blend(input: VsOut) -> @location(0) vec4<f32> {
     if ((input.ids.z & 2u) == 0u) {
         discard;
     }
-    if (is_clipped(input.world_pos)) {
+    if (is_clipped(input.world_pos, input.ids.z)) {
         discard;
     }
     return shade(input);

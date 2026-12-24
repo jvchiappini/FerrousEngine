@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use ferrous_bim::camera::BimCamera;
 use ferrous_bim::transform::LocalOrigin;
-use ferrous_bim::{BimRenderer, BimScene};
+use ferrous_bim::{BimRenderer, BimScene, StudioLook};
 use glam::{Vec2, Vec3};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
@@ -24,6 +24,7 @@ const ORBIT_RAD_PER_PX: f32 = 0.006;
 const PICK_TRIES: u32 = 5000;
 
 pub struct Inner {
+    adapter: wgpu::Adapter,
     device: Arc<wgpu::Device>,
     queue: Arc<wgpu::Queue>,
     surface: wgpu::Surface<'static>,
@@ -37,6 +38,7 @@ pub struct Inner {
     dirty: bool,
     lost_state: JsValue,
     backend: String,
+    look: StudioLook,
 }
 
 pub async fn create_inner(canvas: HtmlCanvasElement, options_js: JsValue) -> Result<Inner, String> {
@@ -102,6 +104,7 @@ pub async fn create_inner(canvas: HtmlCanvasElement, options_js: JsValue) -> Res
     }
     .to_string();
     Ok(Inner {
+        adapter,
         device,
         queue,
         surface,
@@ -115,6 +118,7 @@ pub async fn create_inner(canvas: HtmlCanvasElement, options_js: JsValue) -> Res
         dirty: false,
         lost_state,
         backend,
+        look: StudioLook::default(),
     })
 }
 
@@ -152,6 +156,14 @@ impl Inner {
         self.scene = built.scene;
         self.layers = built.layers;
         self.elements = built.elements;
+        if let Some(section) = description.section {
+            self.look.section_color = section.color;
+            self.look.section_stone_color = section.stone_color;
+            self.look.section_stone_m = section.stone_m;
+        }
+        if self.renderer.studio_enabled() {
+            self.set_realistic(true)?;
+        }
         self.renderer.clear_clip_planes();
         self.renderer.set_selected(None);
         self.renderer.set_hovered(None);
@@ -185,6 +197,23 @@ impl Inner {
         apply_layer_opacity(&mut self.scene, &self.layers, &self.elements, index);
         self.touch();
         Ok(())
+    }
+
+    /// Lets one layer stick out of the clip planes.
+    pub fn set_layer_clipped(&mut self, name: &str, clipped: bool) -> Result<(), String> {
+        let index = self.layer_index(name)?;
+        for id in &self.layers[index].elements {
+            self.scene.set_element_clipped(*id, clipped);
+        }
+        self.touch();
+        Ok(())
+    }
+
+    pub fn set_realistic(&mut self, on: bool) -> Result<(), String> {
+        self.touch();
+        self.renderer
+            .set_studio(on.then_some(self.look), &self.adapter)
+            .map_err(|e| format!("LOOK_UNAVAILABLE: {e}"))
     }
 
     pub fn set_selected(&mut self, id: Option<f64>) -> Result<(), String> {
@@ -287,7 +316,8 @@ impl Inner {
         if let Some(message) = self.lost_message() {
             return Err(format!("DEVICE_LOST: {message}"));
         }
-        if !self.dirty && !self.renderer.needs_redraw() {
+        let improving = self.renderer.studio_pending();
+        if !self.dirty && !improving && !self.renderer.needs_redraw() {
             return Ok(false);
         }
         let frame = match self.surface.get_current_texture() {
@@ -306,19 +336,21 @@ impl Inner {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("ferrous viewer web frame"),
             });
-        if let Some((min, max)) = self.scene.local_bounds() {
+        if let Some(bounds) = self.scene.local_bounds() {
+            let (min, max) = self.renderer.studio_bounds(bounds);
             self.camera.fit_depth(min, max);
         }
         let core_camera = self.camera.to_core_camera();
-        let stats = self.renderer.render_if_dirty(
-            &mut encoder,
-            &view,
-            &mut self.scene,
-            &core_camera,
-            self.clear_color,
-        );
+        let (scene, clear) = (&mut self.scene, self.clear_color);
+        let drew = if self.renderer.studio_enabled() {
+            self.renderer
+                .render_studio(&mut encoder, &view, scene, &core_camera, clear)
+        } else {
+            self.renderer
+                .render_if_dirty(&mut encoder, &view, scene, &core_camera, clear)
+                .is_some()
+        };
         self.queue.submit(Some(encoder.finish()));
-        let drew = stats.is_some();
         if drew {
             frame.present();
         }

@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 
 use ferrous_bim::geometry::{BimMesh, BimVertex};
-use ferrous_bim::scene::{BimMaterial, BimScene};
+use ferrous_bim::scene::{BimMaterial, BimScene, Finish};
 use ferrous_bim::transform::LocalOrigin;
 use ferrous_core::scene::AlphaMode;
 use ferrous_core::sweep::TubeParams;
@@ -137,6 +137,7 @@ fn free_mesh(vertices: &[[f32; 3]], normals: &[[f32; 3]], indices: &[u32]) -> Bi
             .map(|(position, normal)| BimVertex {
                 position: *position,
                 normal: *normal,
+                sweep: [-1.0, 0.0],
             })
             .collect(),
         indices: indices.to_vec(),
@@ -184,6 +185,12 @@ fn base_material(material: &MaterialDesc) -> BimMaterial {
         roughness: material.roughness,
         emissive: 0.0,
         alpha_mode: alpha_mode(opacity),
+        finish: Finish {
+            grain_m: material.finish.grain_m,
+            mottling: material.finish.mottling,
+            relief: material.finish.relief,
+            rib_pitch_m: material.finish.rib_pitch_m,
+        },
     }
 }
 

@@ -60,12 +60,12 @@ impl BimHarness {
 
     /// Encodes, submits and polls one frame; returns its counters.
     pub fn render(&mut self, scene: &mut BimScene, camera: &Camera) -> BimFrameStats {
-        let mut encoder = self
-            .context
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("BIM harness frame"),
-            });
+        let mut encoder =
+            self.context
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("BIM harness frame"),
+                });
         let stats = self.renderer.render(
             &mut encoder,
             &self.target.view,
@@ -85,12 +85,12 @@ impl BimHarness {
         scene: &mut BimScene,
         camera: &Camera,
     ) -> Option<BimFrameStats> {
-        let mut encoder = self
-            .context
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("BIM harness dirty frame"),
-            });
+        let mut encoder =
+            self.context
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("BIM harness dirty frame"),
+                });
         let stats = self.renderer.render_if_dirty(
             &mut encoder,
             &self.target.view,

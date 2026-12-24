@@ -2,7 +2,7 @@
 //!
 //! Elements are appended into the batch of their mesh; changing one element
 //! marks only its slot. `take_dirty_ranges` merges contiguous dirty slots so
-//! the renderer uploads only the changed bytes (one slot = 112 bytes) instead
+//! the renderer uploads only the changed bytes (one slot = 128 bytes) instead
 //! of re-sending the whole batch every frame.
 
 use crate::geometry::BimInstance;

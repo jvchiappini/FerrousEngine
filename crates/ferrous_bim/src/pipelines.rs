@@ -331,6 +331,7 @@ pub fn build_id_pipeline(
 pub fn build_shadow_pipeline(
     device: &wgpu::Device,
     camera_layout: &wgpu::BindGroupLayout,
+    cull_mode: Option<wgpu::Face>,
 ) -> wgpu::RenderPipeline {
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("BIM shadow shader"),
@@ -359,7 +360,7 @@ pub fn build_shadow_pipeline(
         primitive: wgpu::PrimitiveState {
             topology: wgpu::PrimitiveTopology::TriangleList,
             front_face: wgpu::FrontFace::Ccw,
-            cull_mode: Some(wgpu::Face::Back),
+            cull_mode,
             ..Default::default()
         },
         depth_stencil: Some(wgpu::DepthStencilState {
@@ -408,7 +409,7 @@ impl BimPipelines {
             ),
             cap_fill: build_cap_fill_pipeline(device, cap_layout, format, samples),
             id: build_id_pipeline(device, camera_layout),
-            shadow: build_shadow_pipeline(device, camera_layout),
+            shadow: build_shadow_pipeline(device, camera_layout, Some(wgpu::Face::Back)),
         }
     }
 }

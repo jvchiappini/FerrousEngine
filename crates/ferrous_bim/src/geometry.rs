@@ -5,17 +5,19 @@ use std::collections::HashMap;
 use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
 
-/// Vertex format for BIM meshes: position + normal (24 bytes).
+/// Vertex format for BIM meshes: position + normal + sweep (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Pod, Zeroable)]
 pub struct BimVertex {
     pub position: [f32; 3],
     pub normal: [f32; 3],
+    /// Swept shapes only: turn around the axis (0..=1) and metres along it.
+    pub sweep: [f32; 2],
 }
 
 impl BimVertex {
     pub const fn layout() -> wgpu::VertexBufferLayout<'static> {
-        const ATTRS: [wgpu::VertexAttribute; 2] = [
+        const ATTRS: [wgpu::VertexAttribute; 3] = [
             wgpu::VertexAttribute {
                 format: wgpu::VertexFormat::Float32x3,
                 offset: 0,
@@ -26,9 +28,14 @@ impl BimVertex {
                 offset: 12,
                 shader_location: 1,
             },
+            wgpu::VertexAttribute {
+                format: wgpu::VertexFormat::Float32x2,
+                offset: 24,
+                shader_location: 10,
+            },
         ];
         wgpu::VertexBufferLayout {
-            array_stride: 24,
+            array_stride: 32,
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &ATTRS,
         }
@@ -52,6 +59,7 @@ impl BimMesh {
                 vertices.push(BimVertex {
                     position,
                     normal: n,
+                    sweep: [0.0; 2],
                 });
             }
         };
@@ -120,11 +128,16 @@ impl BimMesh {
     /// Extracts sharp edges (dihedral angle above `angle_threshold_deg`) as
     /// flat endpoint pairs. Coplanar triangle diagonals are dropped, so a box
     /// yields its 12 crisp edges instead of 18 triangle edges.
+    ///
+    /// A corner shaded as one smooth surface (both faces share their vertex
+    /// normals, as around a tube) is not an edge, however few faces it has.
     pub fn extract_edges(&self, angle_threshold_deg: f32) -> Vec<[f32; 3]> {
         type PosKey = [u32; 3];
         let threshold = angle_threshold_deg.to_radians().cos();
         let key_of = |p: Vec3| [p.x.to_bits(), p.y.to_bits(), p.z.to_bits()];
-        let mut adjacency: HashMap<(PosKey, PosKey), (Vec3, Vec3, Vec<Vec3>)> = HashMap::new();
+        /// Face normal, then the shading normal at each end of the edge.
+        type Side = [Vec3; 3];
+        let mut adjacency: HashMap<(PosKey, PosKey), (Vec3, Vec3, Vec<Side>)> = HashMap::new();
         for tri in self.indices.chunks_exact(3) {
             let (i0, i1, i2) = (tri[0], tri[1], tri[2]);
             let (Some(a), Some(b), Some(c)) = (
@@ -143,24 +156,31 @@ impl BimMesh {
                 let pv = Vec3::from_array(self.vertices[v as usize].position);
                 let (ka, kb) = (key_of(pu), key_of(pv));
                 let key = if ka <= kb { (ka, kb) } else { (kb, ka) };
-                let (a_pos, b_pos) = if ka <= kb { (pu, pv) } else { (pv, pu) };
+                let shading = |i: u32| Vec3::from_array(self.vertices[i as usize].normal);
+                let (a_pos, b_pos, side) = if ka <= kb {
+                    (pu, pv, [normal, shading(u), shading(v)])
+                } else {
+                    (pv, pu, [normal, shading(v), shading(u)])
+                };
                 adjacency
                     .entry(key)
                     .or_insert_with(|| (a_pos, b_pos, Vec::new()))
                     .2
-                    .push(normal);
+                    .push(side);
             }
         }
         let mut keys: Vec<(PosKey, PosKey)> = adjacency.keys().copied().collect();
         keys.sort_unstable();
         let mut out = Vec::new();
         for key in keys {
-            let (a_pos, b_pos, normals) = &adjacency[&key];
-            let boundary = normals.len() == 1;
-            let sharp = normals
-                .iter()
-                .enumerate()
-                .any(|(i, a)| normals[i + 1..].iter().any(|b| a.dot(*b) < threshold));
+            let (a_pos, b_pos, sides) = &adjacency[&key];
+            let boundary = sides.len() == 1;
+            let smooth = |a: &Side, b: &Side| a[1].dot(b[1]) > 0.999 && a[2].dot(b[2]) > 0.999;
+            let sharp = sides.iter().enumerate().any(|(i, a)| {
+                sides[i + 1..]
+                    .iter()
+                    .any(|b| a[0].dot(b[0]) < threshold && !smooth(a, b))
+            });
             if boundary || sharp {
                 out.push(a_pos.to_array());
                 out.push(b_pos.to_array());
@@ -172,13 +192,22 @@ impl BimMesh {
     /// Sweeps a circle along a 3D polyline with rounded bends and caps.
     pub fn tube(points: &[Vec3], params: &ferrous_core::sweep::TubeParams) -> Self {
         let mesh = ferrous_core::sweep::tube(points, params);
+        // Caps come last and are flat: a negative turn leaves them without ribs.
+        let caps = if params.caps {
+            2 * (params.radial_segments as usize + 1)
+        } else {
+            0
+        };
+        let side = mesh.vertices.len().saturating_sub(caps);
         Self {
             vertices: mesh
                 .vertices
                 .iter()
-                .map(|v| BimVertex {
+                .enumerate()
+                .map(|(index, v)| BimVertex {
                     position: v.position,
                     normal: v.normal,
+                    sweep: if index < side { v.uv } else { [-1.0, 0.0] },
                 })
                 .collect(),
             indices: mesh.indices,
@@ -218,7 +247,7 @@ impl BimMesh {
 /// Per-element GPU instance. The material is baked into `color`/`params` so a
 /// single batch can mix materials and still draw in one instanced call.
 ///
-/// Instances travel as per-instance vertex attributes (locations 2..8) so the
+/// Instances travel as per-instance vertex attributes (locations 2..9) so the
 /// same path works on WebGPU and WebGL2, where storage buffers are absent.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Pod, Zeroable)]
@@ -229,12 +258,14 @@ pub struct BimInstance {
     pub params: [f32; 4],
     /// [id low, id high, flags, 1-based pick index].
     pub ids: [u32; 4],
+    /// Procedural finish, see [`crate::scene::Finish`].
+    pub finish: [f32; 4],
 }
 
 impl BimInstance {
     /// Vertex-buffer layout bound at buffer slot 1 with `step_mode` Instance.
     pub fn layout() -> wgpu::VertexBufferLayout<'static> {
-        const ATTRS: [wgpu::VertexAttribute; 7] = [
+        const ATTRS: [wgpu::VertexAttribute; 8] = [
             wgpu::VertexAttribute {
                 format: wgpu::VertexFormat::Float32x4,
                 offset: 0,
@@ -270,6 +301,11 @@ impl BimInstance {
                 offset: 96,
                 shader_location: 8,
             },
+            wgpu::VertexAttribute {
+                format: wgpu::VertexFormat::Float32x4,
+                offset: 112,
+                shader_location: 9,
+            },
         ];
         wgpu::VertexBufferLayout {
             array_stride: INSTANCE_SIZE as u64,
@@ -286,6 +322,8 @@ pub const FLAG_VISIBLE: u32 = 1;
 pub const FLAG_BLEND: u32 = 2;
 /// Alpha-tested (`AlphaMode::Mask`) element; cutoff is stored in `params.w`.
 pub const FLAG_ALPHA_MASK: u32 = 4;
+/// Element kept whole by the clip planes (it sticks out of the cut).
+pub const FLAG_UNCLIPPED: u32 = 8;
 
 #[cfg(test)]
 mod tests {
@@ -301,9 +339,28 @@ mod tests {
         assert_eq!(m.extract_edges(15.0).len(), 24);
     }
 
+    /// Una barra es redonda: solo se marcan los dos círculos de las puntas.
+    #[test]
+    fn a_tube_only_shows_the_rims_of_its_caps() {
+        let params = ferrous_core::sweep::TubeParams {
+            radius: 0.006,
+            bend_radius: 0.0,
+            radial_segments: 10,
+            bend_segments: 4,
+            caps: true,
+        };
+        let bar = BimMesh::tube(&[Vec3::ZERO, Vec3::Y], &params);
+        let edges = bar.extract_edges(15.0);
+        assert_eq!(edges.len(), 2 * 2 * 10);
+        assert!(
+            edges.chunks(2).all(|e| e[0][1] == e[1][1]),
+            "ninguna línea a lo largo"
+        );
+    }
+
     #[test]
     fn instance_size_matches_wgsl_alignment() {
-        assert_eq!(INSTANCE_SIZE, 112);
+        assert_eq!(INSTANCE_SIZE, 128);
         assert_eq!(INSTANCE_SIZE % 16, 0);
     }
 }

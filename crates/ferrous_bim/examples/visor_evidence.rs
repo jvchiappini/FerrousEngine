@@ -48,6 +48,7 @@ fn material(base_color: [f32; 4], roughness: f32, metallic: f32, alpha: AlphaMod
         metallic,
         emissive: 0.0,
         alpha_mode: alpha,
+        finish: Default::default(),
     }
 }
 

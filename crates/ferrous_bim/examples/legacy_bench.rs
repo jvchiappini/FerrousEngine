@@ -45,9 +45,7 @@ fn build_world(count: usize, materials: u32) -> World {
         let he = Vec3::from_array(b.half_extents);
         world
             .spawn(format!("box-{index}"))
-            .with_kind(ferrous_core::scene::world::ElementKind::Cube {
-                half_extents: he,
-            })
+            .with_kind(ferrous_core::scene::world::ElementKind::Cube { half_extents: he })
             .with_position(Vec3::from_array(b.center))
             .with_scale(he)
             .with_material_handle(ferrous_core::scene::MaterialHandle(b.material))

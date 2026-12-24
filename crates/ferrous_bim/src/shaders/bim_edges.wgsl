@@ -33,6 +33,7 @@ struct VsOut {
     @builtin(position) clip_pos: vec4<f32>,
     @location(0) color: vec4<f32>,
     @location(1) @interpolate(flat) ids: vec2<u32>,
+    @location(2) @interpolate(flat) see_through: u32,
 };
 
 fn hidden(out_color: vec4<f32>, ids: vec2<u32>) -> VsOut {
@@ -40,6 +41,7 @@ fn hidden(out_color: vec4<f32>, ids: vec2<u32>) -> VsOut {
     out.clip_pos = vec4<f32>(0.0, 0.0, 2.0, 1.0);
     out.color = out_color;
     out.ids = ids;
+    out.see_through = 0u;
     return out;
 }
 
@@ -48,7 +50,7 @@ fn vs_main(
     input: VsIn,
     @builtin(vertex_index) vertex_index: u32,
 ) -> VsOut {
-    if ((input.ids.z & 1u) == 0u || (input.ids.z & 2u) != 0u) {
+    if ((input.ids.z & 1u) == 0u) {
         return hidden(input.color, input.ids.xy);
     }
     let model = mat4x4<f32>(
@@ -147,6 +149,7 @@ fn vs_main(
     out.clip_pos = clip_out;
     out.color = input.color;
     out.ids = input.ids.xy;
+    out.see_through = input.ids.z & 2u;
     return out;
 }
 
@@ -159,6 +162,10 @@ fn fs_main(input: VsOut) -> @location(0) vec4<f32> {
     }
     if (is_hovered) {
         return vec4<f32>(1.0, 0.65, 0.18, 1.0);
+    }
+    if (input.see_through != 0u) {
+        // Mid tone: the outline must read over a light and over a dark page.
+        return vec4<f32>(input.color.rgb * 0.4, 1.0);
     }
     let dark = mix(input.color.rgb * 0.22, vec3<f32>(0.015, 0.018, 0.022), 0.35);
     return vec4<f32>(dark, 1.0);

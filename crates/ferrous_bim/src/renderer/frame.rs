@@ -4,7 +4,11 @@ use glam::Vec3;
 
 impl BimRenderer {
     /// Transparent (blend) instances sorted far-to-near from the camera eye.
-    fn transparent_instances(&self, scene: &BimScene, camera: &Camera) -> Vec<TransparentInstance> {
+    pub(super) fn transparent_instances(
+        &self,
+        scene: &BimScene,
+        camera: &Camera,
+    ) -> Vec<TransparentInstance> {
         let mut list = Vec::new();
         for (batch_index, batch) in scene.batches().iter().enumerate() {
             for (slot, instance) in batch.instances.iter().enumerate() {
@@ -33,7 +37,12 @@ impl BimRenderer {
         });
         list
     }
-    fn update_dirty_from_inputs(&mut self, scene: &BimScene, camera: &Camera, clear: wgpu::Color) {
+    pub(super) fn update_dirty_from_inputs(
+        &mut self,
+        scene: &BimScene,
+        camera: &Camera,
+        clear: wgpu::Color,
+    ) {
         if scene.revision() != self.last_scene_revision {
             self.last_scene_revision = scene.revision();
             self.shadow_dirty = true;

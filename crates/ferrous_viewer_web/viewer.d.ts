@@ -4,7 +4,7 @@
 // NO_GRAPHICS_BACKEND, SURFACE_UNAVAILABLE, DEVICE_UNAVAILABLE, DEVICE_LOST,
 // INVALID_DESCRIPTION, UNSUPPORTED_VERSION, INVALID_OPTIONS, INVALID_CLIP,
 // INVALID_VIEW, INVALID_ZOOM, INVALID_OPACITY, INVALID_PICK, UNKNOWN_LAYER,
-// UNKNOWN_ELEMENT, PICK_FAILED, PICK_TIMEOUT, DISPOSED.
+// UNKNOWN_ELEMENT, LOOK_UNAVAILABLE, PICK_FAILED, PICK_TIMEOUT, DISPOSED.
 
 export default function init(
   input?: RequestInfo | URL | Response | BufferSource | WebAssembly.Module,
@@ -16,6 +16,26 @@ export interface MaterialDescription {
   metallic?: number;
   roughness?: number;
   opacity?: number;
+  /** Drawn only by the realistic look. */
+  finish?: FinishDescription;
+}
+
+export interface FinishDescription {
+  /** Size of the largest stain, in metres (0 = plain). */
+  grain_m?: number;
+  /** Colour drift, 0..=1. */
+  mottling?: number;
+  /** Surface relief, 0..=1. */
+  relief?: number;
+  /** Spacing of raised ribs along tubes, in metres (0 = none). */
+  rib_pitch_m?: number;
+}
+
+/** Cut faces of the realistic look. */
+export interface SectionDescription {
+  color: [number, number, number];
+  stone_color: [number, number, number];
+  stone_m?: number;
 }
 
 export interface BoxShape {
@@ -60,6 +80,7 @@ export interface SceneDescription {
   version: 1;
   materials: MaterialDescription[];
   pieces: PieceDescription[];
+  section?: SectionDescription;
 }
 
 export interface ClipPlane {
@@ -111,12 +132,19 @@ export class Viewer {
   frame(): void;
   standardView(view: StandardView): void;
   setClip(planes: ClipPlane[] | null): void;
+  /** `false` lets the layer stick out of the clip planes. */
+  setLayerClipped(layer: string, clipped: boolean): void;
+  /** Realistic look: textures, soft light and shadows, improving while still. */
+  setRealistic(on: boolean): void;
   setSelected(id: number | null): void;
   /** Picks canvas pixel (x, y); resolves to element id or null for background. */
   pick(x: number, y: number): Promise<number | null>;
   setQuality(quality: QualityOptions): void;
   resize(width: number, height: number): void;
-  /** Draws one frame only if something changed; returns whether it drew. */
+  /**
+   * Draws one frame if something changed or the realistic image still
+   * improves. Returns whether it drew: call again while it is `true`.
+   */
   render(): boolean;
   dispose(): void;
 }

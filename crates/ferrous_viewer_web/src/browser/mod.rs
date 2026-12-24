@@ -97,6 +97,20 @@ impl Viewer {
         self.inner_mut()?.set_clip(&clip).map_err(js_err)
     }
 
+    /// Lets a layer stick out of the clip planes (`false`) or be cut (`true`).
+    #[wasm_bindgen(js_name = setLayerClipped)]
+    pub fn set_layer_clipped(&mut self, layer: &str, clipped: bool) -> Result<(), JsError> {
+        self.inner_mut()?
+            .set_layer_clipped(layer, clipped)
+            .map_err(js_err)
+    }
+
+    /// Switches between the plain look and the realistic one.
+    #[wasm_bindgen(js_name = setRealistic)]
+    pub fn set_realistic(&mut self, on: bool) -> Result<(), JsError> {
+        self.inner_mut()?.set_realistic(on).map_err(js_err)
+    }
+
     /// Highlights one element id (or `null` to clear the selection).
     #[wasm_bindgen(js_name = setSelected)]
     pub fn set_selected(&mut self, id: Option<f64>) -> Result<(), JsError> {
@@ -123,7 +137,8 @@ impl Viewer {
         self.inner_mut()?.resize(width, height).map_err(js_err)
     }
 
-    /// Draws one frame only when something changed; returns whether it drew.
+    /// Draws one frame if something changed or the realistic image still
+    /// improves; returns whether it drew, so call again while it is `true`.
     pub fn render(&mut self) -> Result<bool, JsError> {
         self.inner_mut()?.render().map_err(js_err)
     }

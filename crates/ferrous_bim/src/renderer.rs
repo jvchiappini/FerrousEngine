@@ -19,8 +19,10 @@ mod frame;
 mod passes;
 mod setup;
 mod shadow;
+mod studio;
 mod targets;
 
+pub use studio::StudioLook;
 use targets::RenderTargets;
 
 /// Default MSAA sample count (off); enable 4x explicitly with
@@ -109,6 +111,7 @@ pub struct BimRenderer {
     gpu_meshes: Vec<Option<GpuMesh>>,
     uploaded_revisions: Vec<u64>,
     gpu_batches: Vec<GpuBatch>,
+    studio: Option<studio::Studio>,
 }
 
 impl BimRenderer {
@@ -186,6 +189,7 @@ impl BimRenderer {
             gpu_meshes: Vec::new(),
             uploaded_revisions: Vec::new(),
             gpu_batches: Vec::new(),
+            studio: None,
         }
     }
 
@@ -359,6 +363,7 @@ impl BimRenderer {
         let (id_texture, id_view) = create_id_texture(device, width, height);
         self.id_texture = id_texture;
         self.id_view = id_view;
+        self.resize_studio();
         self.mark_dirty();
     }
 

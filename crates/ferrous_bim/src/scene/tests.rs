@@ -78,10 +78,12 @@ fn alpha_modes_become_instance_flags_and_cutoff() {
     let mut scene = BimScene::new(LocalOrigin::default());
     let mask = scene.add_material(BimMaterial {
         alpha_mode: AlphaMode::Mask { cutoff: 0.4 },
+        finish: Default::default(),
         ..Default::default()
     });
     let blend = scene.add_material(BimMaterial {
         alpha_mode: AlphaMode::Blend,
+        finish: Default::default(),
         ..Default::default()
     });
     scene.add_box_local(1, Vec3::ZERO, Vec3::ONE, mask).unwrap();

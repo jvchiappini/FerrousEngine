@@ -34,6 +34,8 @@ pub struct Description {
     pub version: u32,
     pub materials: Vec<MaterialDesc>,
     pub pieces: Vec<PieceDesc>,
+    #[serde(default)]
+    pub section: Option<SectionDesc>,
 }
 
 /// PBR material; `color` is linear RGB in `0..=1`.
@@ -48,6 +50,28 @@ pub struct MaterialDesc {
     pub roughness: f32,
     #[serde(default = "default_one")]
     pub opacity: f32,
+    #[serde(default)]
+    pub finish: FinishDesc,
+}
+
+/// Procedural finish, drawn only by the realistic look.
+#[derive(Debug, Clone, Copy, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct FinishDesc {
+    pub grain_m: f32,
+    pub mottling: f32,
+    pub relief: f32,
+    pub rib_pitch_m: f32,
+}
+
+/// Cut faces of the realistic look: matrix, stones and largest stone.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SectionDesc {
+    pub color: [f32; 3],
+    pub stone_color: [f32; 3],
+    #[serde(default)]
+    pub stone_m: f32,
 }
 
 /// One piece placed at `position` (metres) with optional quaternion `rotation`.
@@ -141,6 +165,21 @@ fn validate(description: &Description) -> Result<(), String> {
                 material.name
             ));
         }
+    }
+    let finishes_ok = description.materials.iter().all(|m| {
+        let f = m.finish;
+        let lengths = [f.grain_m, f.rib_pitch_m];
+        unit_range(f.mottling)
+            && unit_range(f.relief)
+            && lengths.iter().all(|v| v.is_finite() && *v >= 0.0)
+    });
+    let section_ok = description.section.is_none_or(|s| {
+        s.color.iter().chain(&s.stone_color).all(|c| unit_range(*c))
+            && s.stone_m.is_finite()
+            && s.stone_m >= 0.0
+    });
+    if !finishes_ok || !section_ok {
+        return Err("INVALID_DESCRIPTION: finish and section values out of range".into());
     }
     let mut ids = std::collections::HashSet::new();
     for piece in &description.pieces {

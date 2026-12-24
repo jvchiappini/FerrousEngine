@@ -76,6 +76,8 @@ mod tests {
         assert_eq!(boxes.len(), 20_000);
         let side = (20_000f64).sqrt().ceil() as f32;
         let expected_half = side * 2.0 * 0.5;
-        assert!(boxes.iter().all(|b| b.center[0].abs() <= expected_half + 1.0));
+        assert!(boxes
+            .iter()
+            .all(|b| b.center[0].abs() <= expected_half + 1.0));
     }
 }
