@@ -9,7 +9,7 @@ Generado por `mapa/mapa.py`; no editar a mano. Antes de agregar algo, buscalo ac
 | `ferrous_2d` (queda) | 13500 | Todo el dibujo del plano. | Queda. Juntar las funciones de color que están copiadas. | core, ecs, font | engine, renderer, web |
 | `ferrous_pathtracer` (juntar) | rama `feat/path-tracer` | Calcula la luz real. | Queda solo para calcular la luz y la imagen del PDF. Sus formas y materiales de obra pasan a KONCRETA. | — | — |
 | `ferrous_render_graph` (queda) | 200 | Ordena los pasos del dibujo. | Queda. | core | renderer, voxels |
-| `ferrous_renderer` (juntar) | 29600 | Dibujo 3D: formas, PBR, sombras, transparencia, piezas repetidas. | Ampliar para recibir la luz guardada. Juntar materiales y fórmulas, y dejar de depender de los paneles. | 2d, assets, core, ecs, font, gpu, gui, render_graph, ui_render | engine, web, guimaker_gallery |
+| `ferrous_renderer` (juntar) | 29600 | Dibujo 3D: formas, PBR, sombras, transparencia, piezas repetidas. | Ampliar para recibir la luz guardada. Juntar materiales y fórmulas, y dejar de depender de los paneles. | 2d, assets, core, ecs, font, gpu, gui, render_graph, ui_render | bim, engine, web, guimaker_gallery |
 | `ferrous_ui_render` (queda) | 9500 | Dibuja los paneles en pantalla. | Queda. Lo usan los dos sistemas de paneles. | assets, core, svg, ui_core | engine, gui, renderer, guimaker_ferrous, guimaker_gallery |
 | `ferrous_voxels` (queda) | 2800 | Mundos de bloques. | Nadie lo usa hoy, pero no está repetido. Se deja quieto. | render_graph | — |
 
@@ -26,16 +26,16 @@ Generado por `mapa/mapa.py`; no editar a mano. Antes de agregar algo, buscalo ac
 
 | Módulo | Líneas | Hace | Decisión | Usa | Lo usan |
 |---|---:|---|---|---|---|
-| `ferrous_bim` (juntar) | rama `feat/bim-3d` | Obra en 3D: cortes rellenos, selección, aristas, cámara y sombras. | Unir al motor principal y usar el PBR del dibujo 3D en lugar de su luz simple. | — | — |
+| `ferrous_bim` (juntar) | 3700 | Obra en 3D: cortes rellenos, selección, aristas, cámara y sombras. | Base del visor. Falta: funcionar sin WebGPU, usar la fórmula de luz del dibujo 3D, transparencia y bordes suaves. | core, gpu, renderer | — |
 
 ## Base
 
 | Módulo | Líneas | Hace | Decisión | Usa | Lo usan |
 |---|---:|---|---|---|---|
-| `ferrous_core` (queda) | 8200 | Lo común: color, posición, cámara, material, teclado y mouse. | Queda. Es la única definición de cámara y material para todos. | — | 2d, editor, engine, gui, render_graph, renderer, ui_render, web, guimaker |
+| `ferrous_core` (queda) | 8200 | Lo común: color, posición, cámara, material, teclado y mouse. | Queda. Es la única definición de cámara y material para todos. | — | 2d, bim, editor, engine, gui, render_graph, renderer, ui_render, web, guimaker |
 | `ferrous_ecs` (queda) | 3800 | Organiza muchos objetos y sus datos. | Queda. | ecs_macros | 2d, engine, renderer, web |
 | `ferrous_ecs_macros` (queda) | 0 | Ayuda a escribir objetos del módulo anterior. | Queda. | — | ecs |
-| `ferrous_gpu` (queda) | 300 | Abre la placa de video. | Queda. | — | engine, renderer |
+| `ferrous_gpu` (queda) | 300 | Abre la placa de video. | Queda. | — | bim, engine, renderer |
 
 ## Entradas
 
@@ -105,6 +105,7 @@ El mismo nombre no siempre es una copia; hay que mirarlo.
 
 - `Aabb`: crates/ferrous_core/src/spatial.rs, crates/ferrous_renderer/src/scene/culling.rs
 - `AlphaMode`: crates/ferrous_assets/src/gltf_loader.rs, crates/ferrous_core/src/scene/material.rs
+- `CameraUniform`: crates/ferrous_bim/src/uniforms.rs, crates/ferrous_renderer/src/resources/camera.rs
 - `Clipboard`: crates/ferrous_events/src/lib.rs, crates/guimaker/src/input/text_editor.rs
 - `Color`: crates/ferrous_core/src/color.rs, crates/ferrous_ui_core/src/theme.rs, crates/guimaker/src/theme/color.rs
 - `ColorConfig`: crates/ferrous_web/src/engine/api_primitives_dx.rs, crates/ferrous_web/src/engine/api_shared.rs

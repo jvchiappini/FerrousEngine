@@ -21,8 +21,7 @@
     "capa": "Obra",
     "estado": "juntar",
     "hace": "Obra en 3D: cortes rellenos, selección, aristas, cámara y sombras.",
-    "decision": "Unir al motor principal y usar el PBR del dibujo 3D en lugar de su luz simple.",
-    "rama": "feat/bim-3d"
+    "decision": "Base del visor. Falta: funcionar sin WebGPU, usar la fórmula de luz del dibujo 3D, transparencia y bordes suaves."
   },
   "ferrous_core": {
     "capa": "Base",

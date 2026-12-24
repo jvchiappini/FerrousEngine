@@ -1,0 +1,228 @@
+//! CPU-side geometry types shared by the BIM scene and renderer.
+
+use std::collections::HashMap;
+
+use bytemuck::{Pod, Zeroable};
+use glam::Vec3;
+
+/// Vertex format for BIM meshes: position + normal (24 bytes).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, Pod, Zeroable)]
+pub struct BimVertex {
+    pub position: [f32; 3],
+    pub normal: [f32; 3],
+}
+
+impl BimVertex {
+    pub const fn layout() -> wgpu::VertexBufferLayout<'static> {
+        const ATTRS: [wgpu::VertexAttribute; 2] = [
+            wgpu::VertexAttribute {
+                format: wgpu::VertexFormat::Float32x3,
+                offset: 0,
+                shader_location: 0,
+            },
+            wgpu::VertexAttribute {
+                format: wgpu::VertexFormat::Float32x3,
+                offset: 12,
+                shader_location: 1,
+            },
+        ];
+        wgpu::VertexBufferLayout {
+            array_stride: 24,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &ATTRS,
+        }
+    }
+}
+
+/// CPU mesh uploaded once to large vertex/index buffers and drawn instanced.
+#[derive(Debug, Clone, Default)]
+pub struct BimMesh {
+    pub vertices: Vec<BimVertex>,
+    pub indices: Vec<u32>,
+}
+
+impl BimMesh {
+    /// Unit cube spanning `[-1, 1]^3` with 24 vertices and 36 CCW indices.
+    /// Element scale carries the half extents, so every box shares this mesh.
+    pub fn unit_box() -> Self {
+        let mut vertices = Vec::with_capacity(24);
+        let mut add_face = |n: [f32; 3], c: [[f32; 3]; 4]| {
+            for position in c {
+                vertices.push(BimVertex {
+                    position,
+                    normal: n,
+                });
+            }
+        };
+        add_face(
+            [0.0, 0.0, 1.0],
+            [
+                [-1.0, -1.0, 1.0],
+                [1.0, -1.0, 1.0],
+                [1.0, 1.0, 1.0],
+                [-1.0, 1.0, 1.0],
+            ],
+        );
+        add_face(
+            [0.0, 0.0, -1.0],
+            [
+                [1.0, -1.0, -1.0],
+                [-1.0, -1.0, -1.0],
+                [-1.0, 1.0, -1.0],
+                [1.0, 1.0, -1.0],
+            ],
+        );
+        add_face(
+            [-1.0, 0.0, 0.0],
+            [
+                [-1.0, -1.0, -1.0],
+                [-1.0, -1.0, 1.0],
+                [-1.0, 1.0, 1.0],
+                [-1.0, 1.0, -1.0],
+            ],
+        );
+        add_face(
+            [1.0, 0.0, 0.0],
+            [
+                [1.0, -1.0, 1.0],
+                [1.0, -1.0, -1.0],
+                [1.0, 1.0, -1.0],
+                [1.0, 1.0, 1.0],
+            ],
+        );
+        add_face(
+            [0.0, 1.0, 0.0],
+            [
+                [-1.0, 1.0, 1.0],
+                [1.0, 1.0, 1.0],
+                [1.0, 1.0, -1.0],
+                [-1.0, 1.0, -1.0],
+            ],
+        );
+        add_face(
+            [0.0, -1.0, 0.0],
+            [
+                [-1.0, -1.0, -1.0],
+                [1.0, -1.0, -1.0],
+                [1.0, -1.0, 1.0],
+                [-1.0, -1.0, 1.0],
+            ],
+        );
+        let mut indices = Vec::with_capacity(36);
+        for f in 0..6u32 {
+            let b = f * 4;
+            indices.extend_from_slice(&[b, b + 1, b + 2, b + 2, b + 3, b]);
+        }
+        Self { vertices, indices }
+    }
+
+    /// Extracts sharp edges (dihedral angle above `angle_threshold_deg`) as
+    /// flat endpoint pairs. Coplanar triangle diagonals are dropped, so a box
+    /// yields its 12 crisp edges instead of 18 triangle edges.
+    pub fn extract_edges(&self, angle_threshold_deg: f32) -> Vec<[f32; 3]> {
+        type PosKey = [u32; 3];
+        let threshold = angle_threshold_deg.to_radians().cos();
+        let key_of = |p: Vec3| [p.x.to_bits(), p.y.to_bits(), p.z.to_bits()];
+        let mut adjacency: HashMap<(PosKey, PosKey), (Vec3, Vec3, Vec<Vec3>)> =
+            HashMap::new();
+        for tri in self.indices.chunks_exact(3) {
+            let (i0, i1, i2) = (tri[0], tri[1], tri[2]);
+            let (Some(a), Some(b), Some(c)) = (
+                self.vertices.get(i0 as usize),
+                self.vertices.get(i1 as usize),
+                self.vertices.get(i2 as usize),
+            ) else {
+                continue;
+            };
+            let pa = Vec3::from_array(a.position);
+            let pb = Vec3::from_array(b.position);
+            let pc = Vec3::from_array(c.position);
+            let normal = (pb - pa).cross(pc - pa).normalize_or_zero();
+            for (u, v) in [(i0, i1), (i1, i2), (i2, i0)] {
+                let pu = Vec3::from_array(self.vertices[u as usize].position);
+                let pv = Vec3::from_array(self.vertices[v as usize].position);
+                let (ka, kb) = (key_of(pu), key_of(pv));
+                let key = if ka <= kb { (ka, kb) } else { (kb, ka) };
+                let (a_pos, b_pos) = if ka <= kb { (pu, pv) } else { (pv, pu) };
+                adjacency
+                    .entry(key)
+                    .or_insert_with(|| (a_pos, b_pos, Vec::new()))
+                    .2
+                    .push(normal);
+            }
+        }
+        let mut keys: Vec<(PosKey, PosKey)> = adjacency.keys().copied().collect();
+        keys.sort_unstable();
+        let mut out = Vec::new();
+        for key in keys {
+            let (a_pos, b_pos, normals) = &adjacency[&key];
+            let boundary = normals.len() == 1;
+            let sharp = normals.iter().enumerate().any(|(i, a)| {
+                normals[i + 1..].iter().any(|b| a.dot(*b) < threshold)
+            });
+            if boundary || sharp {
+                out.push(a_pos.to_array());
+                out.push(b_pos.to_array());
+            }
+        }
+        out
+    }
+
+    /// Unit cube edge endpoints (12 edges × 2 vertices) for the edge pass.
+    pub fn unit_box_edges() -> Vec<[f32; 3]> {
+        let c = [
+            [-1.0, -1.0, -1.0],
+            [1.0, -1.0, -1.0],
+            [1.0, 1.0, -1.0],
+            [-1.0, 1.0, -1.0],
+            [-1.0, -1.0, 1.0],
+            [1.0, -1.0, 1.0],
+            [1.0, 1.0, 1.0],
+            [-1.0, 1.0, 1.0],
+        ];
+        let edges = [
+            (0, 1), (1, 2), (2, 3), (3, 0),
+            (4, 5), (5, 6), (6, 7), (7, 4),
+            (0, 4), (1, 5), (2, 6), (3, 7),
+        ];
+        edges.iter().flat_map(|&(a, b)| [c[a], c[b]]).collect()
+    }
+}
+
+/// Per-element GPU instance. The material is baked into `color`/`params` so a
+/// single batch can mix materials and still draw in one instanced call.
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Pod, Zeroable)]
+pub struct BimInstance {
+    pub model: [[f32; 4]; 4],
+    pub color: [f32; 4],
+    /// x = metallic, y = roughness, z = emissive strength, w = reserved.
+    pub params: [f32; 4],
+    /// [id low, id high, flags, 1-based pick index].
+    pub ids: [u32; 4],
+}
+
+pub const INSTANCE_SIZE: usize = std::mem::size_of::<BimInstance>();
+pub const FLAG_VISIBLE: u32 = 1;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unit_box_is_closed_with_twelve_triangles() {
+        let m = BimMesh::unit_box();
+        assert_eq!(m.vertices.len(), 24);
+        assert_eq!(m.indices.len(), 36);
+        assert_eq!(m.indices.iter().copied().max(), Some(23));
+        assert_eq!(BimMesh::unit_box_edges().len(), 24);
+        assert_eq!(m.extract_edges(15.0).len(), 24);
+    }
+
+    #[test]
+    fn instance_size_matches_wgsl_alignment() {
+        assert_eq!(INSTANCE_SIZE, 112);
+        assert_eq!(INSTANCE_SIZE % 16, 0);
+    }
+}

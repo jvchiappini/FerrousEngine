@@ -10,6 +10,11 @@
    "ferrous_asset_types",
    "ferrous_font"
   ],
+  "ferrous_bim": [
+   "ferrous_core",
+   "ferrous_gpu",
+   "ferrous_renderer"
+  ],
   "ferrous_core": [],
   "ferrous_ecs": [
    "ferrous_ecs_macros"
@@ -208,6 +213,10 @@
   "AlphaMode": [
    "crates/ferrous_assets/src/gltf_loader.rs",
    "crates/ferrous_core/src/scene/material.rs"
+  ],
+  "CameraUniform": [
+   "crates/ferrous_bim/src/uniforms.rs",
+   "crates/ferrous_renderer/src/resources/camera.rs"
   ],
   "Clipboard": [
    "crates/ferrous_events/src/lib.rs",
