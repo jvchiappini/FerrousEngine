@@ -70,7 +70,11 @@ impl BimRenderer {
             ..Default::default()
         };
         if self.shadow_dirty {
-            self.encode_shadow(encoder, scene, &mut stats);
+            if self.shadows_enabled {
+                self.encode_shadow(encoder, scene, &mut stats);
+            } else {
+                self.write_shadow_disabled();
+            }
             self.shadow_dirty = false;
         }
         self.write_camera(camera);
@@ -109,7 +113,11 @@ impl BimRenderer {
             ..Default::default()
         };
         if self.shadow_dirty {
-            self.encode_shadow(encoder, scene, &mut stats);
+            if self.shadows_enabled {
+                self.encode_shadow(encoder, scene, &mut stats);
+            } else {
+                self.write_shadow_disabled();
+            }
             self.shadow_dirty = false;
         }
         if self.color_dirty {

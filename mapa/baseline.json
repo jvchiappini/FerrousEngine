@@ -82,6 +82,10 @@
    "ferrous_svg",
    "ferrous_ui_core"
   ],
+  "ferrous_viewer_web": [
+   "ferrous_bim",
+   "ferrous_core"
+  ],
   "ferrous_voxels": [
    "ferrous_render_graph"
   ],

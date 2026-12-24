@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Visor 3D</title>
+<style>
+  :root { color-scheme: light; font-family: system-ui, sans-serif; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #20242b; }
+  #stage { position: fixed; inset: 0; }
+  #view { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+  #view.dragging { cursor: grabbing; }
+  #panel {
+    position: fixed; top: 12px; right: 12px; width: 236px; max-height: calc(100% - 24px);
+    overflow: auto; padding: 12px; border-radius: 10px; background: #f5f6f8e6;
+    color: #17191d; box-shadow: 0 4px 18px #0006; font-size: 14px; line-height: 1.35;
+  }
+  h1 { margin: 0 0 8px; font-size: 15px; }
+  .group { border-top: 1px solid #c9cdd4; padding: 8px 0; }
+  .group:first-of-type { border-top: 0; }
+  .row { display: flex; align-items: center; gap: 8px; min-height: 36px; flex-wrap: wrap; }
+  .row label { flex: 1 1 auto; min-width: 70px; }
+  .layer { display: grid; grid-template-columns: 20px 1fr 72px; align-items: center; gap: 6px; min-height: 34px; }
+  input[type="checkbox"] { width: 18px; height: 18px; margin: 0; }
+  input[type="range"] { width: 100%; margin: 0; }
+  button {
+    font: inherit; min-height: 36px; padding: 6px 10px; border-radius: 7px;
+    border: 1px solid #9aa1ac; background: #fff; color: #17191d; cursor: pointer;
+  }
+  button:hover { background: #e8edf4; }
+  button.active { background: #d7e6fa; border-color: #4a7fc0; }
+  #status { margin: 8px 0 0; font-size: 12px; color: #4b5260; word-break: break-word; }
+  #status.error { color: #9c1f1f; font-weight: 600; }
+  @media (max-width: 700px) {
+    #panel {
+      top: auto; left: 8px; right: 8px; bottom: 8px; width: auto;
+      max-height: 44dvh; padding: 10px 12px;
+    }
+    .row { gap: 6px; }
+    button { min-height: 40px; }
+  }
+</style>
+<div id="stage"><canvas id="view"></canvas></div>
+<aside id="panel" aria-label="Controles del visor">
+  <h1>Visor 3D</h1>
+  <div class="group" id="layers"></div>
+  <div class="group">
+    <div class="row"><button id="cutToggle" type="button">Cortar</button><label for="cutPos">Plano X</label></div>
+    <div class="row"><input id="cutPos" type="range" min="-2.5" max="2.5" step="0.05" value="0.2" aria-label="Posición del corte"></div>
+  </div>
+  <div class="group">
+    <div class="row">
+      <button data-view="iso" type="button">Iso</button>
+      <button data-view="front" type="button">Frente</button>
+      <button data-view="top" type="button">Arriba</button>
+    </div>
+    <div class="row"><button id="frame" type="button">Encuadrar</button></div>
+  </div>
+  <div class="group">
+    <div class="row"><input id="antialias" type="checkbox"><label for="antialias">Bordes suaves</label></div>
+    <div class="row"><input id="shadows" type="checkbox" checked><label for="shadows">Sombra</label></div>
+  </div>
+  <p id="status">Abriendo…</p>
+</aside>
+<script type="module">
+import init, { create } from "../pkg/ferrous_viewer_web.js";
+
+const $ = (id) => document.getElementById(id);
+const canvas = $("view");
+const statusLine = $("status");
+const errors = {
+  NO_GRAPHICS_BACKEND: "Este navegador no tiene WebGPU ni WebGL2 disponibles.",
+  SURFACE_UNAVAILABLE: "No se pudo preparar la superficie de dibujo.",
+  DEVICE_UNAVAILABLE: "No se pudo abrir el dispositivo gráfico.",
+  DEVICE_LOST: "Se perdió el dispositivo gráfico; recargá la página.",
+  INVALID_DESCRIPTION: "La descripción de la escena no es válida.",
+  UNSUPPORTED_VERSION: "La versión de la descripción no es compatible.",
+  INVALID_OPTIONS: "Una opción del visor no es válida.",
+  INVALID_CLIP: "El plano de corte no es válido.",
+  INVALID_VIEW: "La vista pedida no existe.",
+  INVALID_ZOOM: "El aumento pedido no es válido.",
+  INVALID_OPACITY: "La opacidad debe estar entre 0 y 1.",
+  INVALID_PICK: "El punto consultado no es válido.",
+  UNKNOWN_LAYER: "La capa pedida no existe.",
+  UNKNOWN_ELEMENT: "La pieza pedida no existe.",
+  PICK_FAILED: "No se pudo consultar la pieza en ese punto.",
+  PICK_TIMEOUT: "La consulta de la pieza tardó demasiado.",
+  DISPOSED: "El visor ya fue liberado.",
+};
+function explain(error) {
+  const text = error?.message ?? String(error);
+  const code = text.split(":")[0];
+  return errors[code] ?? text;
+}
+function setStatus(text, isError = false) {
+  statusLine.textContent = text;
+  statusLine.classList.toggle("error", isError);
+  if (isError) console.error(text);
+}
+
+function sceneDescription() {
+  const materials = [
+    { name: "glass", color: [0.55, 0.75, 1.0], metallic: 0.0, roughness: 0.16, opacity: 0.22 },
+    { name: "steel", color: [0.62, 0.66, 0.72], metallic: 0.78, roughness: 0.32, opacity: 1.0 },
+    { name: "copper", color: [0.78, 0.44, 0.24], metallic: 0.68, roughness: 0.35, opacity: 1.0 },
+    { name: "plate", color: [0.34, 0.37, 0.42], metallic: 0.15, roughness: 0.62, opacity: 1.0 },
+  ];
+  const pieces = [];
+  let id = 1;
+  pieces.push({
+    id: id++, layer: "caja", material: "glass", position: [0, 1.5, 0],
+    shape: { kind: "box", size: [5.0, 3.0, 4.0] },
+  });
+  for (const z of [-1.25, 0.0, 1.25]) {
+    pieces.push({
+      id: id++, layer: "tubos", material: z === 0 ? "copper" : "steel",
+      position: [0, 0, 0],
+      shape: {
+        kind: "tube",
+        points: [[-2.15, 0.75, z], [-1.2, 0.75, z], [-1.2, 1.75, z], [1.2, 1.75, z], [1.2, 0.75, z], [2.15, 0.75, z]],
+        radius: 0.085,
+        bend_radius: 0.34,
+        radial_segments: 16,
+        bend_segments: 8,
+        caps: true,
+      },
+    });
+  }
+  for (const x of [-1.35, 1.35]) {
+    pieces.push({
+      id: id++, layer: "tubos", material: "steel", position: [0, 0, 0],
+      shape: {
+        kind: "tube",
+        points: [[x, 1.05, -1.55], [x, 1.05, -0.85], [x, 1.45, -0.85], [x, 1.45, 0.85], [x, 1.05, 0.85], [x, 1.05, 1.55]],
+        radius: 0.07,
+        bend_radius: 0.22,
+        radial_segments: 14,
+        bend_segments: 6,
+        caps: true,
+      },
+    });
+  }
+  const hx = 2.2, hy = 0.06, hz = 1.7, cy = 0.1;
+  const corners = [];
+  for (const y of [cy - hy, cy + hy]) {
+    for (const z of [-hz, hz]) {
+      for (const x of [-hx, hx]) corners.push([x, y, z]);
+    }
+  }
+  const indices = [
+    0, 1, 2, 2, 1, 3, 4, 6, 5, 5, 6, 7,
+    0, 4, 1, 1, 4, 5, 2, 3, 6, 6, 3, 7,
+    0, 2, 4, 4, 2, 6, 1, 5, 3, 3, 5, 7,
+  ];
+  pieces.push({
+    id: id++, layer: "base", material: "plate", position: [0, 0, 0],
+    shape: { kind: "mesh", vertices: corners, indices },
+  });
+  return { version: 1, materials, pieces };
+}
+
+let viewer = null;
+let pending = false;
+let cutOn = false;
+
+function requestRender() {
+  if (!viewer || pending) return;
+  pending = true;
+  requestAnimationFrame(() => {
+    pending = false;
+    try {
+      viewer.render();
+    } catch (error) {
+      setStatus(explain(error), true);
+    }
+  });
+}
+
+function resizeCanvas() {
+  const rect = canvas.getBoundingClientRect();
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const width = Math.max(1, Math.round(rect.width * dpr));
+  const height = Math.max(1, Math.round(rect.height * dpr));
+  if (canvas.width === width && canvas.height === height) return;
+  canvas.width = width;
+  canvas.height = height;
+  if (viewer) viewer.resize(width, height);
+  requestRender();
+}
+
+function canvasScale() {
+  const rect = canvas.getBoundingClientRect();
+  return {
+    rect,
+    sx: canvas.width / Math.max(rect.width, 1),
+    sy: canvas.height / Math.max(rect.height, 1),
+  };
+}
+
+function applyClip() {
+  if (!viewer) return;
+  if (!cutOn) {
+    viewer.setClip(null);
+  } else {
+    const x = Number($("cutPos").value);
+    viewer.setClip([{ normal: [1, 0, 0], point: [x, 0, 0] }]);
+  }
+  requestRender();
+}
+
+const layerRows = [];
+function buildLayerControls(description) {
+  const names = [];
+  for (const piece of description.pieces) {
+    if (!names.includes(piece.layer)) names.push(piece.layer);
+  }
+  const host = $("layers");
+  host.textContent = "";
+  layerRows.length = 0;
+  for (const name of names) {
+    const row = document.createElement("div");
+    row.className = "layer";
+    const visible = document.createElement("input");
+    visible.type = "checkbox";
+    visible.checked = true;
+    visible.setAttribute("aria-label", `Mostrar capa ${name}`);
+    const label = document.createElement("label");
+    label.textContent = name;
+    label.htmlFor = visible.id = `layer-${name}`;
+    const opacity = document.createElement("input");
+    opacity.type = "range";
+    opacity.min = "0";
+    opacity.max = "1";
+    opacity.step = "0.02";
+    opacity.value = "1";
+    opacity.setAttribute("aria-label", `Opacidad de ${name}`);
+    visible.onchange = () => {
+      try { viewer.setLayerVisible(name, visible.checked); requestRender(); }
+      catch (error) { setStatus(explain(error), true); }
+    };
+    opacity.oninput = () => {
+      try { viewer.setLayerOpacity(name, Number(opacity.value)); requestRender(); }
+      catch (error) { setStatus(explain(error), true); }
+    };
+    row.append(visible, label, opacity);
+    host.append(row);
+    layerRows.push({ name, hidden: row });
+  }
+}
+
+function installGestures() {
+  const pointers = new Map();
+  let drag = null;
+  let pinch = null;
+  let moved = 0;
+  let started = 0;
+
+  canvas.addEventListener("pointerdown", (event) => {
+    if (!viewer || event.button > 2) return;
+    event.preventDefault();
+    try { canvas.setPointerCapture(event.pointerId); } catch (_) { /* synthetic pointer */ }
+    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    const scale = canvasScale();
+    drag = {
+      id: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      pan: event.button === 2 || event.shiftKey || event.ctrlKey,
+    };
+    moved = 0;
+    started = performance.now();
+    if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      pinch = { distance: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
+    }
+    canvas.classList.add("dragging");
+    void scale;
+  });
+
+  canvas.addEventListener("pointermove", (event) => {
+    if (!viewer || !pointers.has(event.pointerId)) return;
+    event.preventDefault();
+    const previous = pointers.get(event.pointerId);
+    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    const { sx, sy, rect } = canvasScale();
+    if (pointers.size >= 2) {
+      const [a, b] = [...pointers.values()];
+      const distance = Math.hypot(a.x - b.x, a.y - b.y);
+      const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+      if (pinch && distance > 1 && pinch.distance > 1) {
+        const factor = pinch.distance / distance;
+        viewer.zoom(factor, (mx - rect.left) * sx, (my - rect.top) * sy);
+        viewer.pan((mx - pinch.mx) * sx, (my - pinch.my) * sy);
+        requestRender();
+      }
+      pinch = { distance, mx, my };
+      return;
+    }
+    if (!drag || drag.id !== event.pointerId) return;
+    const dx = (event.clientX - previous.x) * sx;
+    const dy = (event.clientY - previous.y) * sy;
+    moved += Math.abs(event.clientX - previous.x) + Math.abs(event.clientY - previous.y);
+    if (drag.pan) viewer.pan(dx, dy);
+    else viewer.orbit(dx, dy);
+    requestRender();
+  });
+
+  async function finishPointer(event) {
+    if (!pointers.has(event.pointerId)) return;
+    const tap = pointers.size === 1 && moved < 6 && performance.now() - started < 500 && event.type === "pointerup";
+    pointers.delete(event.pointerId);
+    if (pointers.size < 2) pinch = null;
+    if (pointers.size === 1) {
+      const [id, pos] = [...pointers.entries()][0];
+      drag = { id, x: pos.x, y: pos.y, pan: false };
+      moved = 10;
+    }
+    if (pointers.size === 0) {
+      drag = null;
+      canvas.classList.remove("dragging");
+    }
+    if (tap && viewer) {
+      const { sx, sy, rect } = canvasScale();
+      const x = (event.clientX - rect.left) * sx;
+      const y = (event.clientY - rect.top) * sy;
+      try {
+        const id = await viewer.pick(x, y);
+        viewer.setSelected(id);
+        setStatus(id == null ? "Sin pieza en ese punto." : `Pieza seleccionada: ${id}`);
+        requestRender();
+      } catch (error) {
+        setStatus(explain(error), true);
+      }
+    }
+  }
+  canvas.addEventListener("pointerup", finishPointer);
+  canvas.addEventListener("pointercancel", finishPointer);
+  canvas.addEventListener("contextmenu", (event) => event.preventDefault());
+  canvas.addEventListener("wheel", (event) => {
+    if (!viewer) return;
+    event.preventDefault();
+    const { sx, sy, rect } = canvasScale();
+    const factor = Math.exp(event.deltaY * 0.0015);
+    viewer.zoom(factor, (event.clientX - rect.left) * sx, (event.clientY - rect.top) * sy);
+    requestRender();
+  }, { passive: false });
+}
+
+async function main() {
+  installGestures();
+  try {
+    await init();
+    const initial = canvas.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.max(1, Math.round(initial.width * dpr));
+    canvas.height = Math.max(1, Math.round(initial.height * dpr));
+    viewer = await create(canvas, {
+      clearColor: [0.055, 0.065, 0.085],
+      quality: { antialias: false, shadows: true },
+      onDeviceLost: (info) => setStatus(`Se perdió el dispositivo gráfico (${info}).`, true),
+    });
+    const description = sceneDescription();
+    viewer.load(JSON.stringify(description));
+    buildLayerControls(description);
+    viewer.frame();
+    viewer.standardView("iso");
+    resizeCanvas();
+    viewer.render();
+    window.__visor = viewer;
+    window.__readyAt = performance.now();
+    setStatus(`Listo · ${viewer.backend}. Arrastrá para girar, rueda o pinza para acercar, clic o toque para elegir.`);
+  } catch (error) {
+    setStatus(explain(error), true);
+    document.title = "Visor 3D: error";
+    throw error;
+  }
+}
+
+$("cutToggle").onclick = () => {
+  cutOn = !cutOn;
+  $("cutToggle").classList.toggle("active", cutOn);
+  $("cutToggle").textContent = cutOn ? "Cortar: sí" : "Cortar";
+  applyClip();
+};
+$("cutPos").oninput = () => { if (cutOn) applyClip(); };
+$("frame").onclick = () => { if (viewer) { viewer.frame(); requestRender(); } };
+for (const button of document.querySelectorAll("[data-view]")) {
+  button.onclick = () => {
+    if (!viewer) return;
+    try { viewer.standardView(button.dataset.view); requestRender(); }
+    catch (error) { setStatus(explain(error), true); }
+  };
+}
+for (const id of ["antialias", "shadows"]) {
+  $(id).onchange = () => {
+    if (!viewer) return;
+    try {
+      viewer.setQuality({ antialias: $("antialias").checked, shadows: $("shadows").checked });
+      requestRender();
+    } catch (error) { setStatus(explain(error), true); }
+  };
+}
+window.addEventListener("resize", resizeCanvas);
+window.addEventListener("orientationchange", resizeCanvas);
+if ("ResizeObserver" in window) new ResizeObserver(resizeCanvas).observe(canvas);
+main();
+</script>
+</html>

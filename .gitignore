@@ -49,3 +49,5 @@ FERROUS_GUI_ROADMAP.md
 
 __pycache__
 /GUIMaker/
+# Generated web bindings for the viewer test page
+crates/ferrous_viewer_web/pkg/

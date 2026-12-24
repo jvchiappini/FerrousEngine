@@ -273,7 +273,7 @@ pub fn build_cap_fill_pipeline(
     })
 }
 
-/// ID pass: writes the element pick index into an `R32Uint` texture using an
+/// ID pass: writes the element pick index packed into `Rgba8Unorm` using an
 /// own depth buffer (LessEqual, no depth writes) so the visible element wins.
 pub fn build_id_pipeline(
     device: &wgpu::Device,
@@ -301,7 +301,7 @@ pub fn build_id_pipeline(
             module: &shader,
             entry_point: Some("fs_main"),
             targets: &[Some(wgpu::ColorTargetState {
-                format: wgpu::TextureFormat::R32Uint,
+                format: wgpu::TextureFormat::Rgba8Unorm,
                 blend: None,
                 write_mask: wgpu::ColorWrites::ALL,
             })],

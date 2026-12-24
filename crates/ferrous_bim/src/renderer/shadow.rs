@@ -23,6 +23,17 @@ fn light_view_proj(scene: &BimScene, lighting: &BimLighting) -> Mat4 {
 }
 
 impl BimRenderer {
+    /// Writes a disabled shadow uniform so meshes sample no shadow map.
+    pub(super) fn write_shadow_disabled(&mut self) {
+        let uniform = ShadowUniform {
+            light_view_proj: Mat4::IDENTITY.to_cols_array_2d(),
+            params: [0.0, 0.0015, 1.0 / SHADOW_SIZE as f32, 0.0],
+        };
+        self.queue
+            .write_buffer(&self.shadow_uniform_buffer, 0, bytemuck::bytes_of(&uniform));
+        self.shadow_enabled = false;
+    }
+
     pub(super) fn encode_shadow(
         &mut self,
         encoder: &mut wgpu::CommandEncoder,

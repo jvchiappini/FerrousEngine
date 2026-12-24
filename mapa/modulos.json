@@ -180,5 +180,11 @@
     "estado": "queda",
     "hace": "Muestrario y pruebas de los paneles.",
     "decision": "Queda."
+  },
+  "ferrous_viewer_web": {
+    "capa": "Entradas",
+    "estado": "queda",
+    "hace": "Entrada web mínima del visor: descripción JSON en metros, capas, corte, selección y dibujo 3D en canvas.",
+    "decision": "Queda. Depende solo de ferrous_bim; usa WebGPU o WebGL2 y dibuja solo cuando algo cambia."
   }
 }

@@ -7,6 +7,7 @@
 //! instance instead of the whole scene.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use glam::{Mat4, Quat, Vec3};
 
@@ -35,6 +36,14 @@ impl Default for BimMaterial {
             alpha_mode: AlphaMode::Opaque,
         }
     }
+}
+
+/// Process-wide mesh revision so a new scene never reuses a revision the
+/// renderer already uploaded for different geometry.
+static NEXT_MESH_REVISION: AtomicU64 = AtomicU64::new(1);
+
+fn next_mesh_revision() -> u64 {
+    NEXT_MESH_REVISION.fetch_add(1, Ordering::Relaxed)
 }
 
 /// Mesh slot plus a revision that increments on geometry updates.
@@ -78,7 +87,7 @@ impl BimScene {
             materials: vec![BimMaterial::default()],
             meshes: vec![BimMeshEntry {
                 mesh: BimMesh::unit_box(),
-                revision: 1,
+                revision: next_mesh_revision(),
             }],
             batches: vec![MeshBatchCpu::default()],
             elements: Vec::new(),
@@ -153,7 +162,10 @@ impl BimScene {
     /// Registers a custom mesh and returns its id (the box is id 0).
     pub fn add_mesh(&mut self, mesh: BimMesh) -> u32 {
         let id = self.meshes.len() as u32;
-        self.meshes.push(BimMeshEntry { mesh, revision: 1 });
+        self.meshes.push(BimMeshEntry {
+            mesh,
+            revision: next_mesh_revision(),
+        });
         self.batches.push(MeshBatchCpu::default());
         self.touch();
         id
@@ -163,7 +175,7 @@ impl BimScene {
     pub fn update_mesh(&mut self, id: u32, mesh: BimMesh) {
         if let Some(entry) = self.meshes.get_mut(id as usize) {
             entry.mesh = mesh;
-            entry.revision = entry.revision.wrapping_add(1);
+            entry.revision = next_mesh_revision();
             self.touch();
         }
     }
@@ -338,6 +350,17 @@ impl BimScene {
         let mut max = Vec3::splat(f32::NEG_INFINITY);
         for element in &self.elements {
             let c = self.origin.to_local(element.world_center);
+            if element.mesh != 0 {
+                if let Some(entry) = self.meshes.get(element.mesh as usize) {
+                    for v in &entry.mesh.vertices {
+                        let p =
+                            c + element.rotation * (Vec3::from_array(v.position) * element.scale);
+                        min = min.min(p);
+                        max = max.max(p);
+                    }
+                    continue;
+                }
+            }
             let half = Vec3::new(
                 element.scale.x.abs(),
                 element.scale.y.abs(),

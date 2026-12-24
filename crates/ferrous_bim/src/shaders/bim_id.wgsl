@@ -1,7 +1,7 @@
-// ID pass: renders each visible element's 1-based pick index into R32Uint.
-// The pick index maps back to the element id through `BimScene`; using a
-// single u32 keeps the selection texture at 4 bytes per pixel. Instances are
-// per-instance vertex attributes, so the pass works without storage buffers.
+// ID pass: renders each visible element's 1-based pick index packed into the
+// four bytes of an Rgba8Unorm target (works on WebGPU and WebGL2). The pick
+// index maps back to the element id through `BimScene`. Instances arrive as
+// per-instance vertex attributes, so the pass needs no storage buffers.
 
 struct Camera {
     view_proj: mat4x4<f32>,
@@ -27,6 +27,15 @@ struct VsIn {
     @location(7) params: vec4<f32>,
     @location(8) ids: vec4<u32>,
 };
+
+fn pack_pick(pick: u32) -> vec4<f32> {
+    return vec4<f32>(
+        f32(pick & 255u) / 255.0,
+        f32((pick >> 8u) & 255u) / 255.0,
+        f32((pick >> 16u) & 255u) / 255.0,
+        f32((pick >> 24u) & 255u) / 255.0,
+    );
+}
 
 struct VsOut {
     @builtin(position) clip_pos: vec4<f32>,
@@ -63,7 +72,7 @@ fn vs_main(input: VsIn) -> VsOut {
 }
 
 @fragment
-fn fs_main(input: VsOut) -> @location(0) u32 {
+fn fs_main(input: VsOut) -> @location(0) vec4<f32> {
     let clip_count = u32(camera.params.w);
     for (var i: u32 = 0u; i < 8u; i = i + 1u) {
         if (i >= clip_count) {
@@ -77,5 +86,5 @@ fn fs_main(input: VsOut) -> @location(0) u32 {
     if ((input.flags & 4u) != 0u && input.alpha < input.cutoff) {
         discard;
     }
-    return input.pick;
+    return pack_pick(input.pick);
 }

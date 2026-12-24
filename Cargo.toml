@@ -23,6 +23,7 @@ members = [
     "crates/guimaker_gallery",
     "crates/guimaker_designer",
     "crates/ferrous_bim",
+    "crates/ferrous_viewer_web",
 ]
 resolver = "2"
 
@@ -45,3 +46,11 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 ferrous_ecs = { path = "crates/ferrous_ecs" }
 ferrous_gpu = { path = "crates/ferrous_gpu" }
+
+[profile.viewer-web]
+inherits = "release"
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

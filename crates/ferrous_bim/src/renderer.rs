@@ -99,6 +99,7 @@ pub struct BimRenderer {
     shadow_dirty: bool,
     color_dirty: bool,
     shadow_enabled: bool,
+    shadows_enabled: bool,
     last_scene_revision: u64,
     last_view_proj: Option<[f32; 16]>,
     last_clear_color: Option<[f64; 4]>,
@@ -175,6 +176,7 @@ impl BimRenderer {
             shadow_dirty: true,
             color_dirty: true,
             shadow_enabled: false,
+            shadows_enabled: true,
             last_scene_revision: u64::MAX,
             last_view_proj: None,
             last_clear_color: None,
@@ -281,6 +283,20 @@ impl BimRenderer {
 
     pub fn shadow_enabled(&self) -> bool {
         self.shadow_enabled
+    }
+
+    /// Enables or disables shadow-map rendering and sampling. Disabling drops
+    /// the shadow pass from the next frame; re-enabling rebuilds the map once.
+    pub fn set_shadows_enabled(&mut self, enabled: bool) {
+        if self.shadows_enabled != enabled {
+            self.shadows_enabled = enabled;
+            self.shadow_dirty = true;
+            self.color_dirty = true;
+        }
+    }
+
+    pub fn shadows_enabled(&self) -> bool {
+        self.shadows_enabled
     }
 
     /// Sets the selected element id (highlighted in blue in the next frame).
