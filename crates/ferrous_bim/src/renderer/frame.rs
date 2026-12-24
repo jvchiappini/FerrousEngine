@@ -121,7 +121,7 @@ impl BimRenderer {
 
     pub(super) fn write_camera(&self, camera: &Camera) {
         let mut uniform =
-            CameraUniform::from_camera(camera, self.width, self.height, &self.lighting);
+            BimCameraUniform::from_camera(camera, self.width, self.height, &self.lighting);
         uniform.params[2] = self.edge_width_px;
         uniform.params[3] = self.clip_planes.len() as f32;
         if let Some(id) = self.selected {

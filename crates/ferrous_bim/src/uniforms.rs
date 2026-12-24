@@ -39,10 +39,16 @@ impl Default for BimLighting {
     }
 }
 
-/// Camera + lighting uniform bound at group 0 of the BIM pipelines.
+/// BIM view uniform bound at group 0 of the BIM pipelines.
+///
+/// Distinct from `ferrous_renderer::resources::camera::CameraUniform`: this
+/// one also carries lighting, selection, clip planes and the inverse
+/// view-projection needed by cut caps, while the renderer layout stays a
+/// 512-byte general PBR camera (exposure/fog/tonemap). Merging them would
+/// grow/couple both paths and break the renderer's fixed shader layout.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, bytemuck::Pod, bytemuck::Zeroable)]
-pub struct CameraUniform {
+pub struct BimCameraUniform {
     pub view_proj: [[f32; 4]; 4],
     pub inv_view_proj: [[f32; 4]; 4],
     pub eye: [f32; 4],
@@ -54,7 +60,7 @@ pub struct CameraUniform {
     pub clip_planes: [[f32; 4]; MAX_CLIP_PLANES],
 }
 
-impl CameraUniform {
+impl BimCameraUniform {
     /// Builds the uniform from the engine camera and lighting settings.
     pub fn from_camera(camera: &Camera, width: u32, height: u32, lighting: &BimLighting) -> Self {
         let view = Mat4::look_at_rh(camera.eye, camera.target, camera.up);

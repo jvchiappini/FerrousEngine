@@ -122,25 +122,9 @@
    "assets/shaders/gui.wgsl",
    "assets/shaders/gui_web.wgsl"
   ],
-  "distribution_ggx": [
-   "assets/shaders/instanced.wgsl",
-   "assets/shaders/pbr.wgsl"
-  ],
-  "fresnel_schlick": [
-   "assets/shaders/instanced.wgsl",
-   "assets/shaders/pbr.wgsl"
-  ],
   "fs_main": [
    "assets/shaders/prepass.wgsl",
    "assets/shaders/prepass_instanced.wgsl"
-  ],
-  "geometry_schlick_ggx_direct": [
-   "assets/shaders/instanced.wgsl",
-   "assets/shaders/pbr.wgsl"
-  ],
-  "geometry_smith": [
-   "assets/shaders/instanced.wgsl",
-   "assets/shaders/pbr.wgsl"
   ],
   "hammersley": [
    "assets/shaders/brdf.wgsl",
@@ -164,10 +148,6 @@
   "p2d_srgb_to_linear": [
    "assets/shaders/mask_2d.wgsl",
    "assets/shaders/present_2d.wgsl"
-  ],
-  "point_attenuation": [
-   "assets/shaders/instanced.wgsl",
-   "assets/shaders/pbr.wgsl"
   ],
   "radicalInverse_VdC": [
    "assets/shaders/brdf.wgsl",
@@ -213,10 +193,6 @@
   "AlphaMode": [
    "crates/ferrous_assets/src/gltf_loader.rs",
    "crates/ferrous_core/src/scene/material.rs"
-  ],
-  "CameraUniform": [
-   "crates/ferrous_bim/src/uniforms.rs",
-   "crates/ferrous_renderer/src/resources/camera.rs"
   ],
   "Clipboard": [
    "crates/ferrous_events/src/lib.rs",

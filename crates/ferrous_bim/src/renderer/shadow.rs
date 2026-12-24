@@ -31,7 +31,7 @@ impl BimRenderer {
     ) {
         let light_vp = light_view_proj(scene, &self.lighting);
         let mut cam =
-            CameraUniform::from_camera(&Camera::new(), self.width, self.height, &self.lighting);
+            BimCameraUniform::from_camera(&Camera::new(), self.width, self.height, &self.lighting);
         cam.view_proj = light_vp.to_cols_array_2d();
         cam.inv_view_proj = light_vp.inverse().to_cols_array_2d();
         cam.params[3] = self.clip_planes.len() as f32;

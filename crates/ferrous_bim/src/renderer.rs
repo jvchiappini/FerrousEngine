@@ -17,7 +17,7 @@ use crate::pipelines::{
     build_mesh_pipeline, build_shadow_pipeline,
 };
 use crate::scene::BimScene;
-use crate::uniforms::{BimLighting, CameraUniform, ShadowUniform};
+use crate::uniforms::{BimCameraUniform, BimLighting, ShadowUniform};
 
 pub(super) const CAP_PLANE_STRIDE: u64 = 256;
 
@@ -131,10 +131,10 @@ impl BimRenderer {
             ],
         });
         let initial =
-            CameraUniform::from_camera(&Camera::new(), width, height, &BimLighting::default());
+            BimCameraUniform::from_camera(&Camera::new(), width, height, &BimLighting::default());
         let camera_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("BIM camera uniform"),
-            size: std::mem::size_of::<CameraUniform>() as u64,
+            size: std::mem::size_of::<BimCameraUniform>() as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -215,7 +215,7 @@ impl BimRenderer {
         });
         let shadow_camera_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("BIM shadow camera uniform"),
-            size: std::mem::size_of::<CameraUniform>() as u64,
+            size: std::mem::size_of::<BimCameraUniform>() as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
