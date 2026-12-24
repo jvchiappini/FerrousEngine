@@ -126,11 +126,7 @@ impl BimCamera {
 
     fn offset(&self) -> Vec3 {
         let cp = self.pitch.cos();
-        Vec3::new(
-            self.yaw.sin() * cp,
-            self.pitch.sin(),
-            self.yaw.cos() * cp,
-        ) * self.distance
+        Vec3::new(self.yaw.sin() * cp, self.pitch.sin(), self.yaw.cos() * cp) * self.distance
     }
 
     /// World-space eye position derived from the pivot, yaw, pitch and distance.
@@ -195,8 +191,8 @@ impl BimCamera {
             ProjectionMode::Orthographic => self.ortho_height,
         };
         let world_per_pixel = visible_height / viewport.y;
-        self.target += self.right() * (-dx * world_per_pixel)
-            + self.up_vec() * (dy * world_per_pixel);
+        self.target +=
+            self.right() * (-dx * world_per_pixel) + self.up_vec() * (dy * world_per_pixel);
     }
 
     /// Zooms by `factor` (< 1 zooms in) around the world point under the
@@ -241,8 +237,7 @@ impl BimCamera {
             }
             ProjectionMode::Orthographic => {
                 let half_h = self.ortho_height * 0.5;
-                let origin =
-                    self.eye() + r * (ndc.x * half_h * self.aspect) + u * (ndc.y * half_h);
+                let origin = self.eye() + r * (ndc.x * half_h * self.aspect) + u * (ndc.y * half_h);
                 (origin, f)
             }
         }
@@ -303,7 +298,9 @@ impl BimCamera {
                 self.ortho_height = 2.0 * radius * margin / self.aspect.min(1.0);
             }
         }
-        let near = (self.distance - radius * 1.5).max(self.distance * 0.01).max(1e-3);
+        let near = (self.distance - radius * 1.5)
+            .max(self.distance * 0.01)
+            .max(1e-3);
         let far = self.distance + radius * 3.0 + 10.0;
         self.set_near_far(near, far);
     }

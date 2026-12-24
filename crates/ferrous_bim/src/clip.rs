@@ -51,12 +51,7 @@ impl ClipPlane {
 
     /// GPU uniform layout: `xyz = normal`, `w = distance`.
     pub fn uniform(&self) -> [f32; 4] {
-        [
-            self.normal.x,
-            self.normal.y,
-            self.normal.z,
-            self.distance,
-        ]
+        [self.normal.x, self.normal.y, self.normal.z, self.distance]
     }
 }
 

@@ -260,8 +260,15 @@ impl Inner {
         Ok(())
     }
 
+    /// Frames what is visible; a hidden layer takes no room.
     pub fn frame(&mut self) {
-        if let Some((min, max)) = self.scene.local_bounds() {
+        let visible = [true, false].map(|see_through| self.scene.visible_bounds(see_through));
+        let bounds = visible
+            .into_iter()
+            .flatten()
+            .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
+            .or_else(|| self.scene.local_bounds());
+        if let Some((min, max)) = bounds {
             self.camera.frame_box(min, max);
         } else {
             self.camera.set_target(Vec3::ZERO);

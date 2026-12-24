@@ -15,7 +15,12 @@ pub const DEFAULT_PICK_SLOTS: usize = 3;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PickError {
     /// Pixel coordinates outside the id texture.
-    OutOfBounds { x: u32, y: u32, width: u32, height: u32 },
+    OutOfBounds {
+        x: u32,
+        y: u32,
+        width: u32,
+        height: u32,
+    },
     /// Every readback slot is still in flight.
     Busy,
     /// `map_async` failed.
@@ -27,8 +32,16 @@ pub enum PickError {
 impl std::fmt::Display for PickError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::OutOfBounds { x, y, width, height } => {
-                write!(f, "pick ({x}, {y}) is outside the {width}x{height} id buffer")
+            Self::OutOfBounds {
+                x,
+                y,
+                width,
+                height,
+            } => {
+                write!(
+                    f,
+                    "pick ({x}, {y}) is outside the {width}x{height} id buffer"
+                )
             }
             Self::Busy => write!(f, "all pick readback slots are in flight"),
             Self::MapFailed(m) => write!(f, "pick readback map failed: {m}"),

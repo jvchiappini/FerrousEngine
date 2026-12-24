@@ -43,7 +43,7 @@ impl Default for StudioLook {
             zenith: [0.62, 0.65, 0.69],
             horizon: [1.18, 1.14, 1.07],
             ground: [0.42, 0.39, 0.35],
-            floor_color: [0.17, 0.165, 0.16],
+            floor_color: [0.10, 0.097, 0.093],
             section_color: [0.50, 0.48, 0.45],
             section_stone_color: [0.36, 0.33, 0.30],
             section_stone_m: 0.03,

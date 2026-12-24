@@ -308,7 +308,8 @@ fn fs_floor(input: FloorOut) -> @location(0) vec4<f32> {
         return vec4<f32>(vec3<f32>(0.012, 0.013, 0.018) * dark, dark);
     }
     let away = length(p.xz - studio.floor_disc.xz) / studio.floor_disc.w;
-    let cover = 1.0 - smoothstep(0.35, 1.0, away);
+    let fade = 1.0 - smoothstep(0.0, 1.0, away);
+    let cover = fade * fade;
     return vec4<f32>(light_surface(p, up, s, 0.0) * cover, cover);
 }
 
