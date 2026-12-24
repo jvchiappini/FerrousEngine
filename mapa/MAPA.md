@@ -26,7 +26,7 @@ Generado por `mapa/mapa.py`; no editar a mano. Antes de agregar algo, buscalo ac
 
 | Módulo | Líneas | Hace | Decisión | Usa | Lo usan |
 |---|---:|---|---|---|---|
-| `ferrous_bim` (juntar) | 4200 | Obra en 3D: cortes rellenos, selección, aristas, cámara y sombras. | Base del visor. Falta: funcionar sin WebGPU, usar la fórmula de luz del dibujo 3D, transparencia y bordes suaves. | core, gpu, renderer | viewer_web |
+| `ferrous_bim` (juntar) | 4300 | Obra en 3D: cortes rellenos, selección, aristas, cámara y sombras. | Base del visor. Falta: funcionar sin WebGPU, usar la fórmula de luz del dibujo 3D, transparencia y bordes suaves. | core, gpu, renderer | viewer_web |
 
 ## Base
 
