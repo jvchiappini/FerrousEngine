@@ -269,7 +269,7 @@ impl Inner {
             .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
             .or_else(|| self.scene.local_bounds());
         if let Some((min, max)) = bounds {
-            self.camera.frame_box(min, max);
+            self.camera.fit_box(min, max);
         } else {
             self.camera.set_target(Vec3::ZERO);
             self.camera.set_distance(20.0);

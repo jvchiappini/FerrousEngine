@@ -201,3 +201,35 @@ fn zooming_in_never_cuts_the_model() {
         assert!(cam.near() > 0.0 && cam.near() <= cam.distance());
     }
 }
+
+/// A long beam touches the margin on the axis that limits it, and is centred.
+#[test]
+fn fit_box_fills_the_view_with_a_long_piece() {
+    let (min, max) = (Vec3::new(0.0, -0.6, -0.15), Vec3::new(10.0, 0.0, 0.15));
+    for aspect in [21.0 / 9.0, 9.0 / 16.0] {
+        for mode in [ProjectionMode::Perspective, ProjectionMode::Orthographic] {
+            for view in [StandardView::Iso, StandardView::Front, StandardView::Top] {
+                let mut cam = BimCamera::new(aspect);
+                cam.set_projection(mode);
+                cam.set_standard_view(view);
+                cam.fit_box(min, max);
+                let seen: Vec<Vec3> = box_corners(min, max)
+                    .into_iter()
+                    .map(|c| cam.project_ndc(c).expect("in front"))
+                    .collect();
+                let reach = |pick: fn(&Vec3) -> f32| {
+                    let low = seen.iter().map(pick).fold(f32::MAX, f32::min);
+                    let high = seen.iter().map(pick).fold(f32::MIN, f32::max);
+                    assert!((low + high).abs() < 2e-3, "centred: {low} {high}");
+                    high
+                };
+                let most = reach(|p| p.x).max(reach(|p| p.y));
+                assert!(
+                    (most - 0.9).abs() < 2e-3,
+                    "{aspect} {mode:?} {view:?}: {most}"
+                );
+                assert!(seen.iter().all(|p| (0.0..=1.0).contains(&p.z)));
+            }
+        }
+    }
+}

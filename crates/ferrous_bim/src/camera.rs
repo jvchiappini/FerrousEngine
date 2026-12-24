@@ -305,6 +305,66 @@ impl BimCamera {
         self.set_near_far(near, far);
     }
 
+    /// Fills the view with an AABB as seen from the current orientation.
+    /// Unlike [`Self::frame_box`], which leaves room to turn around the whole
+    /// bounding sphere, a long piece uses the full width of the screen. The
+    /// pivot moves sideways to centre what is seen, at the depth of the box.
+    pub fn fit_box(&mut self, min: Vec3, max: Vec3) {
+        /// Share of the view the box takes.
+        const FILL: f32 = 0.9;
+        let center = (min + max) * 0.5;
+        let half = ((max - min) * 0.5).abs().max(Vec3::splat(1e-4));
+        let (right, up, forward) = (self.right(), self.up_vec(), self.forward());
+        let tan_y = (self.fov_y * 0.5).tan() * FILL;
+        let tan_x = tan_y * self.aspect;
+        let corners: [Vec3; 8] = std::array::from_fn(|i| {
+            let sign = |bit: usize| if i & bit == 0 { -1.0 } else { 1.0 };
+            half * Vec3::new(sign(1), sign(2), sign(4))
+        });
+        let ortho = self.projection == ProjectionMode::Orthographic;
+        // Along each screen axis: how far the eye must be to see both edges.
+        let needs = |axis: Vec3, tan: f32| {
+            let slope = if ortho { 0.0 } else { tan };
+            let edge = |side: f32| {
+                let reach = |c: &Vec3| side * c.dot(axis) - slope * c.dot(forward);
+                corners.iter().map(reach).fold(f32::MIN, f32::max)
+            };
+            (edge(1.0) + edge(-1.0)) * 0.5 / tan
+        };
+        let distance = needs(right, tan_x)
+            .max(needs(up, tan_y))
+            .clamp(MIN_DISTANCE, MAX_DISTANCE);
+        // Near corners look larger, so the middle of the box is not the middle
+        // of the picture: find the shift that leaves equal room on both sides.
+        let shift = |axis: Vec3| {
+            let (mut low, mut high) = (-half.length(), half.length());
+            for _ in 0..24 {
+                let middle = (low + high) * 0.5;
+                let seen = corners.map(|c| {
+                    let depth = if ortho {
+                        1.0
+                    } else {
+                        distance + c.dot(forward)
+                    };
+                    (c.dot(axis) - middle) / depth.max(1e-4)
+                });
+                let balance = seen.iter().copied().fold(f32::MIN, f32::max)
+                    + seen.iter().copied().fold(f32::MAX, f32::min);
+                if balance > 0.0 {
+                    low = middle;
+                } else {
+                    high = middle;
+                }
+            }
+            (low + high) * 0.5
+        };
+        self.target = center + right * shift(right) + up * shift(up);
+        self.distance = distance;
+        // The same distance covers the same height where the pivot is.
+        self.ortho_height = self.matched_ortho_height();
+        self.fit_depth(min, max);
+    }
+
     /// Fits the near/far planes to an AABB as seen from the current eye, so
     /// zooming in never cuts the model. Call it before drawing each frame.
     pub fn fit_depth(&mut self, min: Vec3, max: Vec3) {
