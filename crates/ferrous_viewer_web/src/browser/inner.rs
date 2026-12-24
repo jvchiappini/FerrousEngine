@@ -306,6 +306,9 @@ impl Inner {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("ferrous viewer web frame"),
             });
+        if let Some((min, max)) = self.scene.local_bounds() {
+            self.camera.fit_depth(min, max);
+        }
         let core_camera = self.camera.to_core_camera();
         let stats = self.renderer.render_if_dirty(
             &mut encoder,

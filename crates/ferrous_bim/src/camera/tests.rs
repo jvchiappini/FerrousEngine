@@ -155,3 +155,27 @@ use glam::Vec2;
         let diff = (core_vp - cam.view_proj()).to_cols_array();
         assert!(diff.iter().all(|v| v.abs() < 1e-4));
     }
+
+/// Al acercarse, nada que quede delante del ojo se corta.
+#[test]
+fn zooming_in_never_cuts_the_model() {
+    let (min, max) = (Vec3::new(-2.0, -3.0, -0.1), Vec3::new(2.0, 1.0, 0.1));
+    let mut cam = BimCamera::new(16.0 / 9.0);
+    cam.set_standard_view(StandardView::Iso);
+    cam.frame_box(min, max);
+    for _ in 0..30 {
+        cam.zoom_at_pixel(Vec2::new(800.0, 450.0), Vec2::new(1600.0, 900.0), 0.85);
+        cam.fit_depth(min, max);
+        for i in 0..8 {
+            let corner = Vec3::new(
+                if i & 1 == 0 { min.x } else { max.x },
+                if i & 2 == 0 { min.y } else { max.y },
+                if i & 4 == 0 { min.z } else { max.z },
+            );
+            let depth = (corner - cam.eye()).dot(cam.forward());
+            assert!(depth <= cam.far(), "far plane cuts {corner}");
+            assert!(depth <= cam.far() / 5_000.0 * 1.01 || depth >= cam.near(), "near plane cuts {corner}");
+        }
+        assert!(cam.near() > 0.0 && cam.near() <= cam.distance());
+    }
+}

@@ -308,6 +308,26 @@ impl BimCamera {
         self.set_near_far(near, far);
     }
 
+    /// Fits the near/far planes to an AABB as seen from the current eye, so
+    /// zooming in never cuts the model. Call it before drawing each frame.
+    pub fn fit_depth(&mut self, min: Vec3, max: Vec3) {
+        /// Far/near limit: keeps depth precise with the eye inside the model.
+        const MAX_RATIO: f32 = 5_000.0;
+        let center = (min + max) * 0.5;
+        let half = ((max - min) * 0.5).abs();
+        let forward = self.forward();
+        let reach = half.dot(forward.abs()) + half.length() * 0.01;
+        let depth = (center - self.eye()).dot(forward);
+        let far = (depth + reach).max(1e-2);
+        let near = match self.projection {
+            ProjectionMode::Perspective => (depth - reach).max(far / MAX_RATIO),
+            // Parallel rays have no apex: the plane may sit behind the eye.
+            ProjectionMode::Orthographic => depth - reach,
+        };
+        self.near = near;
+        self.far = far.max(near + 1e-3);
+    }
+
     /// Sets one of the six axis norm views or the isometric view.
     pub fn set_standard_view(&mut self, view: StandardView) {
         let (yaw, pitch, up) = match view {
