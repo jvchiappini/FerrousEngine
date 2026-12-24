@@ -42,7 +42,7 @@ struct VsOut {
     @location(1) world_normal: vec3<f32>,
     @location(2) color: vec4<f32>,
     @location(3) params: vec4<f32>,
-    @location(4) @interpolate(flat) ids: vec2<u32>,
+    @location(4) @interpolate(flat) ids: vec4<u32>,
 };
 
 @vertex
@@ -55,7 +55,7 @@ fn vs_main(input: VsIn) -> VsOut {
         out.world_normal = vec3<f32>(0.0, 1.0, 0.0);
         out.color = vec4<f32>(0.0);
         out.params = vec4<f32>(0.0);
-        out.ids = vec2<u32>(0u, 0u);
+        out.ids = vec4<u32>(0u);
         return out;
     }
     let model = mat4x4<f32>(
@@ -71,7 +71,7 @@ fn vs_main(input: VsIn) -> VsOut {
     out.world_normal = normalize(normal_mat * input.normal);
     out.color = input.color;
     out.params = input.params;
-    out.ids = input.ids.xy;
+    out.ids = input.ids;
     return out;
 }
 
@@ -152,6 +152,24 @@ fn shade(input: VsOut) -> vec4<f32> {
 
 @fragment
 fn fs_main(input: VsOut) -> @location(0) vec4<f32> {
+    let flags = input.ids.z;
+    if ((flags & 2u) != 0u) {
+        discard;
+    }
+    if ((flags & 4u) != 0u && input.color.a < input.params.w) {
+        discard;
+    }
+    if (is_clipped(input.world_pos)) {
+        discard;
+    }
+    return shade(input);
+}
+
+@fragment
+fn fs_blend(input: VsOut) -> @location(0) vec4<f32> {
+    if ((input.ids.z & 2u) == 0u) {
+        discard;
+    }
     if (is_clipped(input.world_pos)) {
         discard;
     }

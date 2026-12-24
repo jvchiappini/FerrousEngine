@@ -266,6 +266,10 @@ impl BimInstance {
 pub const INSTANCE_SIZE: usize = std::mem::size_of::<BimInstance>();
 /// Instance flag bits stored in `ids.z`.
 pub const FLAG_VISIBLE: u32 = 1;
+/// Transparent (`AlphaMode::Blend`) element: back-to-front, no depth write, no shadow/id.
+pub const FLAG_BLEND: u32 = 2;
+/// Alpha-tested (`AlphaMode::Mask`) element; cutoff is stored in `params.w`.
+pub const FLAG_ALPHA_MASK: u32 = 4;
 
 #[cfg(test)]
 mod tests {

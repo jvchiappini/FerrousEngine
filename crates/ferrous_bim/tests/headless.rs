@@ -44,6 +44,7 @@ fn simple_box_scene() -> BimScene {
         roughness: 0.7,
         metallic: 0.0,
         emissive: 0.0,
+        alpha_mode: ferrous_core::scene::AlphaMode::Opaque,
     });
     scene.add_box_local(7, Vec3::ZERO, Vec3::ONE, mat).unwrap();
     scene
@@ -90,6 +91,7 @@ fn clip_plane_cap_fills_cut_face() {
         roughness: 0.7,
         metallic: 0.0,
         emissive: 0.0,
+        alpha_mode: ferrous_core::scene::AlphaMode::Opaque,
     });
     scene.add_box_local(1, Vec3::ZERO, Vec3::ONE, mat).unwrap();
     let mut camera = BimCamera::new(W as f32 / H as f32);
@@ -175,12 +177,14 @@ fn shadow_map_darkens_ground_behind_box() {
         roughness: 0.9,
         metallic: 0.0,
         emissive: 0.0,
+        alpha_mode: ferrous_core::scene::AlphaMode::Opaque,
     });
     let box_mat = scene.add_material(BimMaterial {
         base_color: [0.55, 0.42, 0.30, 1.0],
         roughness: 0.7,
         metallic: 0.0,
         emissive: 0.0,
+        alpha_mode: ferrous_core::scene::AlphaMode::Opaque,
     });
     scene
         .add_box_local(
@@ -244,6 +248,7 @@ fn utm_seven_million_scene_stays_local_and_pickable() {
         roughness: 0.7,
         metallic: 0.0,
         emissive: 0.0,
+        alpha_mode: ferrous_core::scene::AlphaMode::Opaque,
     });
     scene
         .add_box_world(
@@ -302,4 +307,81 @@ fn msaa_toggle_keeps_id_pick_working() {
         .request_pick(px.x as u32, px.y as u32)
         .unwrap();
     assert_eq!(poll_pick(&mut harness, &scene), Some(7));
+}
+
+#[test]
+fn transparent_shell_blends_and_does_not_block_pick_with_cut() {
+    let Some(mut harness) = harness() else {
+        return;
+    };
+    let mut scene = BimScene::new(LocalOrigin::default());
+    let inner = scene.add_material(BimMaterial {
+        base_color: [0.82, 0.22, 0.14, 1.0],
+        roughness: 0.55,
+        metallic: 0.0,
+        emissive: 0.0,
+        alpha_mode: ferrous_core::scene::AlphaMode::Opaque,
+    });
+    let shell = scene.add_material(BimMaterial {
+        base_color: [0.18, 0.45, 0.95, 0.35],
+        roughness: 0.3,
+        metallic: 0.0,
+        emissive: 0.0,
+        alpha_mode: ferrous_core::scene::AlphaMode::Blend,
+    });
+    scene
+        .add_box_local(1, Vec3::ZERO, Vec3::splat(0.7), inner)
+        .unwrap();
+    scene
+        .add_box_local(2, Vec3::ZERO, Vec3::splat(1.6), shell)
+        .unwrap();
+    let mut camera = BimCamera::new(W as f32 / H as f32);
+    camera.set_target(Vec3::ZERO);
+    camera.set_distance(9.0);
+    camera.set_standard_view(StandardView::Front);
+    let core = camera.to_core_camera();
+    let viewport = Vec2::new(W as f32, H as f32);
+    let px = camera
+        .project_pixel(Vec3::new(0.0, 0.0, 0.7), viewport)
+        .unwrap();
+
+    harness.render(&mut scene, &core);
+    harness
+        .renderer
+        .request_pick(px.x as u32, px.y as u32)
+        .unwrap();
+    assert_eq!(
+        poll_pick(&mut harness, &scene),
+        Some(1),
+        "pick must pass through the transparent shell to the opaque piece"
+    );
+
+    let mut with_shell = Vec::new();
+    harness.read_pixels_into(&mut with_shell).unwrap();
+    assert!(scene.set_element_visible(2, false));
+    harness.render(&mut scene, &core);
+    let mut without_shell = Vec::new();
+    harness.read_pixels_into(&mut without_shell).unwrap();
+    let center = pixel(&with_shell, px.x as u32, px.y as u32);
+    let inner_only = pixel(&without_shell, px.x as u32, px.y as u32);
+    let diff = (0..3)
+        .map(|i| center[i].abs_diff(inner_only[i]) as u32)
+        .sum::<u32>();
+    assert!(
+        diff > 8,
+        "blend shell must tint the pixel: {center:?} vs {inner_only:?}"
+    );
+
+    harness
+        .renderer
+        .set_clip_planes(&[ClipPlane::new(Vec3::new(1.0, 0.0, 0.0), Vec3::ZERO)]);
+    harness.render(&mut scene, &core);
+    let cut_px = camera
+        .project_pixel(Vec3::new(-0.3, 0.0, 0.7), viewport)
+        .unwrap();
+    harness
+        .renderer
+        .request_pick(cut_px.x as u32, cut_px.y as u32)
+        .unwrap();
+    assert_eq!(poll_pick(&mut harness, &scene), Some(1));
 }

@@ -48,7 +48,7 @@ fn vs_main(
     input: VsIn,
     @builtin(vertex_index) vertex_index: u32,
 ) -> VsOut {
-    if ((input.ids.z & 1u) == 0u) {
+    if ((input.ids.z & 1u) == 0u || (input.ids.z & 2u) != 0u) {
         return hidden(input.color, input.ids.xy);
     }
     let model = mat4x4<f32>(

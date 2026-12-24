@@ -30,12 +30,18 @@ struct VsIn {
 struct VsOut {
     @builtin(position) clip_pos: vec4<f32>,
     @location(0) world_pos: vec3<f32>,
+    @location(1) @interpolate(flat) flags: u32,
+    @location(2) alpha: f32,
+    @location(3) cutoff: f32,
 };
 
 @vertex
 fn vs_main(input: VsIn) -> VsOut {
     var out: VsOut;
-    if ((input.ids.z & 1u) == 0u) {
+    out.flags = input.ids.z;
+    out.alpha = input.color.a;
+    out.cutoff = input.params.w;
+    if ((input.ids.z & 1u) == 0u || (input.ids.z & 2u) != 0u) {
         out.clip_pos = vec4<f32>(0.0, 0.0, 2.0, 1.0);
         out.world_pos = vec3<f32>(0.0);
         return out;
@@ -63,5 +69,8 @@ fn fs_main(input: VsOut) {
         if (dot(plane.xyz, input.world_pos) - plane.w > 0.0) {
             discard;
         }
+    }
+    if ((input.flags & 4u) != 0u && input.alpha < input.cutoff) {
+        discard;
     }
 }

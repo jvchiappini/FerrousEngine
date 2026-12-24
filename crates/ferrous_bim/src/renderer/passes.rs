@@ -1,4 +1,5 @@
 use super::*;
+use crate::geometry::INSTANCE_SIZE;
 
 impl BimRenderer {
     pub(super) fn encode_main(
@@ -130,12 +131,11 @@ impl BimRenderer {
         stats: &mut BimFrameStats,
     ) {
         let color_view = self.targets.main_color_view(target_view);
-        let resolve = self.targets.resolve_target(target_view);
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("BIM edge pass"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: color_view,
-                resolve_target: resolve,
+                resolve_target: None,
                 ops: wgpu::Operations {
                     load: wgpu::LoadOp::Load,
                     store: wgpu::StoreOp::Store,
@@ -164,6 +164,60 @@ impl BimRenderer {
             pass.set_vertex_buffer(1, instance_buffer.slice(..));
             pass.draw(0..mesh.edge_vertex_count, 0..batch.count);
             stats.edge_draw_calls += 1;
+        }
+    }
+
+    pub(super) fn encode_transparent(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        target_view: &wgpu::TextureView,
+        items: &[TransparentInstance],
+        stats: &mut BimFrameStats,
+    ) {
+        let needs_resolve = self.msaa_samples > 1;
+        if items.is_empty() && !needs_resolve {
+            return;
+        }
+        let color_view = self.targets.main_color_view(target_view);
+        let resolve = self.targets.resolve_target(target_view);
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("BIM transparent pass"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: color_view,
+                resolve_target: resolve,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: Some(depth_attachment(&self.targets.depth_view, false)),
+            occlusion_query_set: None,
+            timestamp_writes: None,
+        });
+        if items.is_empty() {
+            return;
+        }
+        pass.set_pipeline(&self.pipelines.blend);
+        pass.set_bind_group(0, &self.camera_bind_group, &[]);
+        pass.set_bind_group(1, &self.shadow_bind_group, &[]);
+        for item in items {
+            let Some(mesh) = self.gpu_meshes.get(item.batch).and_then(|m| m.as_ref()) else {
+                continue;
+            };
+            let Some(batch) = self.gpu_batches.get(item.batch) else {
+                continue;
+            };
+            let Some(instance_buffer) = batch.buffer.as_ref() else {
+                continue;
+            };
+            let start = item.slot as u64 * INSTANCE_SIZE as u64;
+            pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
+            pass.set_vertex_buffer(1, instance_buffer.slice(start..));
+            pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw_indexed(0..mesh.index_count, 0, 0..1);
+            stats.draw_calls += 1;
+            stats.instances_drawn += 1;
+            stats.triangles += (mesh.index_count / 3) as u64;
         }
     }
 

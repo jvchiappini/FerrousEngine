@@ -6,7 +6,7 @@
 //! introducing a cyclic dependency.  The renderer re-exports the same types
 //! for convenience.
 
-use serde::{Serialize, Deserialize};
+use serde::{Deserialize, Serialize};
 
 /// Opaque handle referencing a material slot in the renderer's material
 /// registry.  Internally this is just a small integer index, but wrapping it
@@ -104,8 +104,7 @@ impl Default for MaterialDescriptor {
 ///
 /// `Clone + Copy + PartialEq` so it can live inside `MaterialDescriptor`
 /// without extra complexity.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-#[derive(Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Default)]
 pub enum RenderStyle {
     /// Standard physically-based rendering (PBR) with IBL.  Default.
     #[default]
@@ -123,7 +122,6 @@ pub enum RenderStyle {
     FlatShaded,
 }
 
-
 // ── Render Quality ────────────────────────────────────────────────────────────
 
 /// Coarse render-quality preset.  Controls which passes are active and at what
@@ -139,8 +137,7 @@ pub enum RenderStyle {
 /// | Medium  | ❌   | ✅    | ✅ 512  | ❌  | 1x   |
 /// | Low     | ❌   | ❌    | ❌      | ❌  | 1x   |
 /// | Minimal | ❌   | ❌    | ❌      | ❌  | 1x (depth only) |
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[derive(Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 pub enum RenderQuality {
     /// Full PBR + SSAO + Bloom + 4x MSAA — maximum visual fidelity.
     Ultra,
@@ -154,7 +151,6 @@ pub enum RenderQuality {
     /// Depth-only (headless/server builds or extreme performance budgets).
     Minimal,
 }
-
 
 impl RenderQuality {
     /// Returns `true` if screen-space ambient occlusion should be enabled.

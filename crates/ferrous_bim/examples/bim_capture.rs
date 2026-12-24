@@ -3,10 +3,10 @@
 use std::fs::File;
 use std::io::BufWriter;
 
+use ferrous_bim::clip::ClipPlane;
 use ferrous_bim::headless::BimHarness;
 use ferrous_bim::scene::{BimMaterial, BimScene};
 use ferrous_bim::test_scene::box_scene;
-use ferrous_bim::clip::ClipPlane;
 use ferrous_bim::transform::LocalOrigin;
 use ferrous_bim::uniforms::BimLighting;
 use ferrous_core::scene::Camera;
@@ -42,6 +42,7 @@ fn build_scene(box_count: usize) -> (BimScene, f32) {
             roughness: 0.65,
             metallic: 0.05,
             emissive: 0.0,
+            alpha_mode: ferrous_core::scene::AlphaMode::Opaque,
         });
     }
     let boxes = box_scene(box_count, 4);
@@ -62,6 +63,7 @@ fn build_scene(box_count: usize) -> (BimScene, f32) {
         roughness: 0.9,
         metallic: 0.0,
         emissive: 0.0,
+        alpha_mode: ferrous_core::scene::AlphaMode::Opaque,
     });
     scene
         .add_box_local(

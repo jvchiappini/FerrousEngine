@@ -29,6 +29,7 @@ fn palette() -> [BimMaterial; 4] {
         roughness: 0.65,
         metallic: 0.05,
         emissive: 0.0,
+        alpha_mode: ferrous_core::scene::AlphaMode::Opaque,
     })
 }
 
@@ -113,8 +114,7 @@ fn measure(count: usize) -> String {
             no_change_redraws += 1;
         }
     }
-    let no_change_ms =
-        no_change_start.elapsed().as_secs_f64() * 1000.0 / MEASURED_FRAMES as f64;
+    let no_change_ms = no_change_start.elapsed().as_secs_f64() * 1000.0 / MEASURED_FRAMES as f64;
 
     let mut moved = camera.clone();
     moved.eye += Vec3::new(1.0, 0.0, 0.0);

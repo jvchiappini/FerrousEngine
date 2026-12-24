@@ -32,15 +32,22 @@ struct VsOut {
     @builtin(position) clip_pos: vec4<f32>,
     @location(0) world_pos: vec3<f32>,
     @location(1) @interpolate(flat) pick: u32,
+    @location(2) @interpolate(flat) flags: u32,
+    @location(3) alpha: f32,
+    @location(4) cutoff: f32,
 };
 
 @vertex
 fn vs_main(input: VsIn) -> VsOut {
     var out: VsOut;
     out.pick = input.ids.w;
-    if ((input.ids.z & 1u) == 0u) {
+    out.flags = input.ids.z;
+    out.alpha = input.color.a;
+    out.cutoff = input.params.w;
+    if ((input.ids.z & 1u) == 0u || (input.ids.z & 2u) != 0u) {
         out.clip_pos = vec4<f32>(0.0, 0.0, 2.0, 1.0);
         out.world_pos = vec3<f32>(0.0);
+        out.pick = 0u;
         return out;
     }
     let model = mat4x4<f32>(
@@ -66,6 +73,9 @@ fn fs_main(input: VsOut) -> @location(0) u32 {
         if (dot(plane.xyz, input.world_pos) - plane.w > 0.0) {
             discard;
         }
+    }
+    if ((input.flags & 4u) != 0u && input.alpha < input.cutoff) {
+        discard;
     }
     return input.pick;
 }

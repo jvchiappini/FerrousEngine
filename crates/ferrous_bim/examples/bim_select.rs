@@ -28,10 +28,7 @@ fn write_png(path: &str, pixels: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
-fn poll_pick(
-    harness: &mut BimHarness,
-    scene: &BimScene,
-) -> Option<u64> {
+fn poll_pick(harness: &mut BimHarness, scene: &BimScene) -> Option<u64> {
     let start = Instant::now();
     loop {
         match harness.renderer.poll_pick(scene) {
@@ -59,6 +56,7 @@ fn build_scene() -> (BimScene, f32) {
             roughness: 0.65,
             metallic: 0.05,
             emissive: 0.0,
+            alpha_mode: ferrous_core::scene::AlphaMode::Opaque,
         });
     }
     let boxes = box_scene(500, 4);
@@ -79,6 +77,7 @@ fn build_scene() -> (BimScene, f32) {
         roughness: 0.9,
         metallic: 0.0,
         emissive: 0.0,
+        alpha_mode: ferrous_core::scene::AlphaMode::Opaque,
     });
     scene
         .add_box_local(
@@ -120,7 +119,10 @@ fn main() {
     println!("picked at ({:.1},{:.1}) -> {picked:?}", pixel.x, pixel.y);
     assert_eq!(picked, Some(500), "id buffer must return element 500");
 
-    harness.renderer.request_pick(2, 2).expect("background pick");
+    harness
+        .renderer
+        .request_pick(2, 2)
+        .expect("background pick");
     let background = poll_pick(&mut harness, &scene);
     println!("background pick -> {background:?}");
     assert_eq!(background, None);

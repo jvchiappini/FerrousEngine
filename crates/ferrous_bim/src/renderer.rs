@@ -35,6 +35,14 @@ fn normalize_msaa(samples: u32) -> u32 {
     }
 }
 
+/// One transparent instance sorted back-to-front for the blend pass.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct TransparentInstance {
+    pub batch: usize,
+    pub slot: u32,
+    pub distance_sq: f32,
+}
+
 /// Hardware-independent counters for one BIM frame.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct BimFrameStats {

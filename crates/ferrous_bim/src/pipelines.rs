@@ -23,6 +23,7 @@ pub fn build_mesh_pipeline(
     shadow_layout: &wgpu::BindGroupLayout,
     format: wgpu::TextureFormat,
     samples: u32,
+    transparent: bool,
 ) -> wgpu::RenderPipeline {
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("BIM mesh shader"),
@@ -44,10 +45,14 @@ pub fn build_mesh_pipeline(
         },
         fragment: Some(wgpu::FragmentState {
             module: &shader,
-            entry_point: Some("fs_main"),
+            entry_point: Some(if transparent { "fs_blend" } else { "fs_main" }),
             targets: &[Some(wgpu::ColorTargetState {
                 format,
-                blend: None,
+                blend: if transparent {
+                    Some(wgpu::BlendState::ALPHA_BLENDING)
+                } else {
+                    None
+                },
                 write_mask: wgpu::ColorWrites::ALL,
             })],
             compilation_options: wgpu::PipelineCompilationOptions::default(),
@@ -60,8 +65,12 @@ pub fn build_mesh_pipeline(
         },
         depth_stencil: Some(wgpu::DepthStencilState {
             format: wgpu::TextureFormat::Depth24PlusStencil8,
-            depth_write_enabled: true,
-            depth_compare: wgpu::CompareFunction::Less,
+            depth_write_enabled: !transparent,
+            depth_compare: if transparent {
+                wgpu::CompareFunction::LessEqual
+            } else {
+                wgpu::CompareFunction::Less
+            },
             stencil: wgpu::StencilState::default(),
             bias: wgpu::DepthBiasState::default(),
         }),
@@ -369,6 +378,7 @@ pub fn build_shadow_pipeline(
 /// All pipelines built for one sample count; rebuilt when MSAA changes.
 pub struct BimPipelines {
     pub mesh: wgpu::RenderPipeline,
+    pub blend: wgpu::RenderPipeline,
     pub edge: wgpu::RenderPipeline,
     pub cap_stencil: wgpu::RenderPipeline,
     pub cap_fill: wgpu::RenderPipeline,
@@ -386,7 +396,8 @@ impl BimPipelines {
         samples: u32,
     ) -> Self {
         Self {
-            mesh: build_mesh_pipeline(device, camera_layout, shadow_layout, format, samples),
+            mesh: build_mesh_pipeline(device, camera_layout, shadow_layout, format, samples, false),
+            blend: build_mesh_pipeline(device, camera_layout, shadow_layout, format, samples, true),
             edge: build_edge_pipeline(device, camera_layout, format, samples),
             cap_stencil: build_cap_stencil_pipeline(
                 device,

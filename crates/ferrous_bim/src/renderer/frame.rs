@@ -1,6 +1,38 @@
 use super::*;
+use crate::geometry::{FLAG_BLEND, FLAG_VISIBLE};
+use glam::Vec3;
 
 impl BimRenderer {
+    /// Transparent (blend) instances sorted far-to-near from the camera eye.
+    fn transparent_instances(&self, scene: &BimScene, camera: &Camera) -> Vec<TransparentInstance> {
+        let mut list = Vec::new();
+        for (batch_index, batch) in scene.batches().iter().enumerate() {
+            for (slot, instance) in batch.instances.iter().enumerate() {
+                let flags = instance.ids[2];
+                if flags & (FLAG_VISIBLE | FLAG_BLEND) != (FLAG_VISIBLE | FLAG_BLEND) {
+                    continue;
+                }
+                let center = Vec3::new(
+                    instance.model[3][0],
+                    instance.model[3][1],
+                    instance.model[3][2],
+                );
+                list.push(TransparentInstance {
+                    batch: batch_index,
+                    slot: slot as u32,
+                    distance_sq: (center - camera.eye).length_squared(),
+                });
+            }
+        }
+        list.sort_by(|a, b| {
+            b.distance_sq
+                .partial_cmp(&a.distance_sq)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.batch.cmp(&b.batch))
+                .then_with(|| a.slot.cmp(&b.slot))
+        });
+        list
+    }
     fn update_dirty_from_inputs(&mut self, scene: &BimScene, camera: &Camera, clear: wgpu::Color) {
         if scene.revision() != self.last_scene_revision {
             self.last_scene_revision = scene.revision();
@@ -42,10 +74,12 @@ impl BimRenderer {
             self.shadow_dirty = false;
         }
         self.write_camera(camera);
+        let transparent = self.transparent_instances(scene, camera);
         self.encode_main(encoder, target_view, clear, &mut stats);
         self.encode_id(encoder, &mut stats);
         self.encode_caps(encoder, target_view, &mut stats);
         self.encode_edges(encoder, target_view, &mut stats);
+        self.encode_transparent(encoder, target_view, &transparent, &mut stats);
         self.color_dirty = false;
         stats.color_rendered = true;
         stats.gpu_bytes = self.gpu_bytes();
@@ -80,10 +114,12 @@ impl BimRenderer {
         }
         if self.color_dirty {
             self.write_camera(camera);
+            let transparent = self.transparent_instances(scene, camera);
             self.encode_main(encoder, target_view, clear, &mut stats);
             self.encode_id(encoder, &mut stats);
             self.encode_caps(encoder, target_view, &mut stats);
             self.encode_edges(encoder, target_view, &mut stats);
+            self.encode_transparent(encoder, target_view, &transparent, &mut stats);
             self.color_dirty = false;
             stats.color_rendered = true;
         }

@@ -11,16 +11,18 @@ use std::collections::HashMap;
 use glam::{Mat4, Quat, Vec3};
 
 use crate::batch::MeshBatchCpu;
-use crate::geometry::{BimInstance, BimMesh, FLAG_VISIBLE};
+use crate::geometry::{BimInstance, BimMesh, FLAG_ALPHA_MASK, FLAG_BLEND, FLAG_VISIBLE};
 use crate::transform::LocalOrigin;
+use ferrous_core::scene::AlphaMode;
 
 /// Surface material used by BIM elements.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct BimMaterial {
     pub base_color: [f32; 4],
     pub metallic: f32,
     pub roughness: f32,
     pub emissive: f32,
+    pub alpha_mode: AlphaMode,
 }
 
 impl Default for BimMaterial {
@@ -30,6 +32,7 @@ impl Default for BimMaterial {
             metallic: 0.0,
             roughness: 0.7,
             emissive: 0.0,
+            alpha_mode: AlphaMode::Opaque,
         }
     }
 }
@@ -150,10 +153,7 @@ impl BimScene {
     /// Registers a custom mesh and returns its id (the box is id 0).
     pub fn add_mesh(&mut self, mesh: BimMesh) -> u32 {
         let id = self.meshes.len() as u32;
-        self.meshes.push(BimMeshEntry {
-            mesh,
-            revision: 1,
-        });
+        self.meshes.push(BimMeshEntry { mesh, revision: 1 });
         self.batches.push(MeshBatchCpu::default());
         self.touch();
         id
@@ -191,14 +191,7 @@ impl BimScene {
         half_extents: Vec3,
         material: u32,
     ) -> Result<(), BimError> {
-        self.add_element(
-            id,
-            0,
-            world_center,
-            half_extents,
-            Quat::IDENTITY,
-            material,
-        )
+        self.add_element(id, 0, world_center, half_extents, Quat::IDENTITY, material)
     }
 
     /// Adds an instance of a registered mesh.
@@ -381,19 +374,26 @@ impl BimScene {
     fn build_instance(&self, index: usize) -> BimInstance {
         let element = &self.elements[index];
         let center = self.origin.to_local(element.world_center);
-        let model = Mat4::from_scale_rotation_translation(
-            element.scale,
-            element.rotation,
-            center,
-        );
+        let model = Mat4::from_scale_rotation_translation(element.scale, element.rotation, center);
         let material = self
             .materials
             .get(element.material as usize)
-            .copied()
+            .cloned()
             .unwrap_or_default();
         let mut flags = 0u32;
         if element.visible {
             flags |= FLAG_VISIBLE;
+        }
+        let mut alpha_cutoff = 0.0f32;
+        match material.alpha_mode {
+            AlphaMode::Opaque => {}
+            AlphaMode::Mask { cutoff } => {
+                flags |= FLAG_ALPHA_MASK;
+                alpha_cutoff = cutoff;
+            }
+            AlphaMode::Blend => {
+                flags |= FLAG_BLEND;
+            }
         }
         BimInstance {
             model: model.to_cols_array_2d(),
@@ -402,7 +402,7 @@ impl BimScene {
                 material.metallic,
                 material.roughness,
                 material.emissive,
-                element.material as f32,
+                alpha_cutoff,
             ],
             ids: [
                 element.id as u32,
@@ -415,6 +415,10 @@ impl BimScene {
 
     pub(crate) fn meshes(&self) -> &[BimMeshEntry] {
         &self.meshes
+    }
+
+    pub(crate) fn batches(&self) -> &[MeshBatchCpu] {
+        &self.batches
     }
 
     pub(crate) fn batches_mut(&mut self) -> &mut [MeshBatchCpu] {
