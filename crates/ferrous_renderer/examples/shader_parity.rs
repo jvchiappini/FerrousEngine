@@ -8,7 +8,7 @@ use std::sync::Arc;
 use bytemuck::bytes_of;
 use ferrous_core::context::EngineContext;
 use ferrous_core::scene::Camera;
-use ferrous_renderer::geometry::Mesh;
+use ferrous_renderer::geometry::{Mesh, Vertex};
 use ferrous_renderer::headless::OffscreenTarget;
 use ferrous_renderer::pipeline::{InstancingPipeline, PbrPipeline, PipelineLayouts};
 use ferrous_renderer::resources::camera::CameraUniform;
@@ -21,28 +21,24 @@ const WIDTH: u32 = 320;
 const HEIGHT: u32 = 240;
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 
-fn write_outputs(dir: &str, name: &str, pixels: &[u8]) {
-    let raw_path = format!("{dir}/{name}.rgba");
-    std::fs::write(&raw_path, pixels).expect("write raw");
-    let file = File::create(format!("{dir}/{name}.png")).expect("create png");
-    let mut enc = png::Encoder::new(BufWriter::new(file), WIDTH, HEIGHT);
-    enc.set_color(png::ColorType::Rgba);
-    enc.set_depth(png::BitDepth::Eight);
-    let mut writer = enc.write_header().expect("png header");
-    writer.write_image_data(pixels).expect("png data");
+struct Scene {
+    device: Arc<wgpu::Device>,
+    queue: Arc<wgpu::Queue>,
+    target: OffscreenTarget,
+    depth_view: wgpu::TextureView,
+    camera: wgpu::BindGroup,
+    material: wgpu::BindGroup,
+    environment: Environment,
+    model: wgpu::BindGroup,
+    instance: wgpu::BindGroup,
+    mesh: Mesh,
 }
 
-fn main() {
-    let dir = std::env::args()
-        .nth(1)
-        .unwrap_or_else(|| "tmp/visor2/paridade".to_string());
-    std::fs::create_dir_all(&dir).expect("mkdir");
-    let context = pollster::block_on(EngineContext::new()).expect("headless GPU");
-    let device = Arc::new(context.device.clone());
-    let queue = Arc::new(context.queue.clone());
-    let layouts = PipelineLayouts::new(&device);
-    let target = OffscreenTarget::new(&device, WIDTH, HEIGHT, FORMAT);
-
+fn camera_group(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    layout: &wgpu::BindGroupLayout,
+) -> wgpu::BindGroup {
     let mut camera = Camera::new();
     camera.eye = Vec3::new(2.6, 1.9, 3.1);
     camera.target = Vec3::new(0.0, 0.0, 0.0);
@@ -53,37 +49,27 @@ fn main() {
     {
         *aspect_ratio = WIDTH as f32 / HEIGHT as f32;
     }
-    let mut cam_uniform = CameraUniform::new();
-    cam_uniform.update_view_proj(&camera);
-    let cam_buffer = Arc::new(device.create_buffer(&wgpu::BufferDescriptor {
+    let mut uniform = CameraUniform::new();
+    uniform.update_view_proj(&camera);
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("parity camera"),
         size: std::mem::size_of::<CameraUniform>() as u64,
         usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
-    }));
-    queue.write_buffer(&cam_buffer, 0, bytes_of(&cam_uniform));
-    let cam_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+    });
+    queue.write_buffer(&buffer, 0, bytes_of(&uniform));
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("parity camera bg"),
-        layout: &layouts.camera,
+        layout,
         entries: &[wgpu::BindGroupEntry {
             binding: 0,
-            resource: cam_buffer.as_entire_binding(),
+            resource: buffer.as_entire_binding(),
         }],
-    });
+    })
+}
 
-    let material = MaterialUniformPbr {
-        base_color: [0.55, 0.35, 0.22, 1.0],
-        metallic_roughness: [0.15, 0.55, 1.0, 1.0],
-        ..Default::default()
-    };
-    let mat_buffer = Arc::new(device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("parity material"),
-        size: std::mem::size_of::<MaterialUniformPbr>() as u64,
-        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    }));
-    queue.write_buffer(&mat_buffer, 0, bytes_of(&material));
-    let white_tex = device.create_texture(&wgpu::TextureDescriptor {
+fn white_view(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::TextureView {
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("parity white"),
         size: wgpu::Extent3d {
             width: 1,
@@ -99,7 +85,7 @@ fn main() {
     });
     queue.write_texture(
         wgpu::ImageCopyTexture {
-            texture: &white_tex,
+            texture: &texture,
             mip_level: 0,
             origin: wgpu::Origin3d::ZERO,
             aspect: wgpu::TextureAspect::All,
@@ -116,34 +102,53 @@ fn main() {
             depth_or_array_layers: 1,
         },
     );
-    let white_view = white_tex.create_view(&wgpu::TextureViewDescriptor::default());
+    texture.create_view(&wgpu::TextureViewDescriptor::default())
+}
+
+fn material_group(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    layout: &wgpu::BindGroupLayout,
+) -> wgpu::BindGroup {
+    let material = MaterialUniformPbr {
+        base_color: [0.55, 0.35, 0.22, 1.0],
+        metallic_roughness: [0.15, 0.55, 1.0, 1.0],
+        ..Default::default()
+    };
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("parity material"),
+        size: std::mem::size_of::<MaterialUniformPbr>() as u64,
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    queue.write_buffer(&buffer, 0, bytes_of(&material));
+    let view = white_view(device, queue);
     let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
         label: Some("parity sampler"),
         ..Default::default()
     });
-    let mat_entries: Vec<wgpu::BindGroupEntry> = (0..7)
+    let entries: Vec<wgpu::BindGroupEntry> = (0..7)
         .map(|binding| wgpu::BindGroupEntry {
             binding,
             resource: match binding {
-                0 => mat_buffer.as_entire_binding(),
+                0 => buffer.as_entire_binding(),
                 1 => wgpu::BindingResource::Sampler(&sampler),
-                _ => wgpu::BindingResource::TextureView(&white_view),
+                _ => wgpu::BindingResource::TextureView(&view),
             },
         })
         .collect();
-    let mat_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("parity material bg"),
-        layout: &layouts.material,
-        entries: &mat_entries,
-    });
+        layout,
+        entries: &entries,
+    })
+}
 
-    let env = Environment::new_dummy(&device, &queue, &layouts.lights);
-    let light = DirectionalLightUniform {
-        intensity: 0.9,
-        ..Default::default()
-    };
-    queue.write_buffer(&env.light_buffer, 0, bytes_of(&light));
-
+fn model_and_instance_groups(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    layouts: &PipelineLayouts,
+) -> (wgpu::BindGroup, wgpu::BindGroup) {
     let model = Mat4::from_rotation_y(0.45) * Mat4::from_scale(Vec3::splat(0.8));
     let mut model_data = [0.0f32; 32];
     model_data[..16].copy_from_slice(&model.to_cols_array());
@@ -181,27 +186,11 @@ fn main() {
             resource: instance_buffer.as_entire_binding(),
         }],
     });
+    (model_bg, instance_bg)
+}
 
-    let pbr = PbrPipeline::new(
-        &device,
-        FORMAT,
-        1,
-        layouts.clone(),
-        Some(wgpu::Face::Back),
-        None,
-        true,
-    );
-    let instanced = InstancingPipeline::new(
-        &device,
-        FORMAT,
-        1,
-        layouts.clone(),
-        Some(wgpu::Face::Back),
-        None,
-        true,
-    );
-    let mesh = Mesh::cube(&device);
-    let depth = device.create_texture(&wgpu::TextureDescriptor {
+fn depth_texture(device: &wgpu::Device) -> wgpu::TextureView {
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("parity depth"),
         size: wgpu::Extent3d {
             width: WIDTH,
@@ -215,58 +204,134 @@ fn main() {
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
         view_formats: &[],
     });
-    let depth_view = depth.create_view(&wgpu::TextureViewDescriptor::default());
+    texture.create_view(&wgpu::TextureViewDescriptor::default())
+}
 
-    for (name, pipeline, group1, offsets) in [
-        ("pbr", &pbr.inner, &model_bg, &[0u32][..]),
-        ("instanced", &instanced.inner, &instance_bg, &[][..]),
-    ] {
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+fn build_scene() -> Scene {
+    let context = pollster::block_on(EngineContext::new()).expect("headless GPU");
+    let device = context.device.clone();
+    let queue = context.queue.clone();
+    let layouts = PipelineLayouts::new(&device);
+    let environment = Environment::new_dummy(&device, &queue, &layouts.lights);
+    let light = DirectionalLightUniform {
+        intensity: 0.9,
+        ..Default::default()
+    };
+    queue.write_buffer(&environment.light_buffer, 0, bytes_of(&light));
+    let (model, instance) = model_and_instance_groups(&device, &queue, &layouts);
+    Scene {
+        camera: camera_group(&device, &queue, &layouts.camera),
+        material: material_group(&device, &queue, &layouts.material),
+        target: OffscreenTarget::new(&device, WIDTH, HEIGHT, FORMAT),
+        depth_view: depth_texture(&device),
+        mesh: Mesh::cube(&device),
+        environment,
+        device,
+        queue,
+        model,
+        instance,
+    }
+}
+
+fn draw_one(
+    scene: &Scene,
+    pipeline: &wgpu::RenderPipeline,
+    group1: &wgpu::BindGroup,
+    offsets: &[u32],
+) -> Vec<u8> {
+    let mut encoder = scene
+        .device
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("parity encoder"),
         });
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("parity pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &target.view,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color {
-                            r: 0.05,
-                            g: 0.06,
-                            b: 0.08,
-                            a: 1.0,
-                        }),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &depth_view,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(1.0),
-                        store: wgpu::StoreOp::Store,
+    {
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("parity pass"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &scene.target.view,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color {
+                        r: 0.05,
+                        g: 0.06,
+                        b: 0.08,
+                        a: 1.0,
                     }),
-                    stencil_ops: None,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &scene.depth_view,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(1.0),
+                    store: wgpu::StoreOp::Store,
                 }),
-                occlusion_query_set: None,
-                timestamp_writes: None,
-            });
-            pass.set_pipeline(pipeline);
-            pass.set_bind_group(0, &cam_bg, &[]);
-            pass.set_bind_group(1, group1, offsets);
-            pass.set_bind_group(2, &mat_bg, &[]);
-            pass.set_bind_group(3, &*env.bind_group, &[]);
-            pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
-            pass.set_index_buffer(mesh.index_buffer.slice(..), mesh.index_format);
-            pass.draw_indexed(0..mesh.index_count, 0, 0..1);
-        }
-        queue.submit(Some(encoder.finish()));
-        let mut pixels = Vec::new();
-        target
-            .read_rgba8_into(&device, &queue, &mut pixels)
-            .expect("readback");
-        let opaque = pixels.chunks_exact(4).filter(|p| p[0] > 30).count();
-        println!("{name}: opaque_pixels={opaque}");
-        write_outputs(&dir, name, &pixels);
+                stencil_ops: None,
+            }),
+            occlusion_query_set: None,
+            timestamp_writes: None,
+        });
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, &scene.camera, &[]);
+        pass.set_bind_group(1, group1, offsets);
+        pass.set_bind_group(2, &scene.material, &[]);
+        pass.set_bind_group(3, &*scene.environment.bind_group, &[]);
+        pass.set_vertex_buffer(0, scene.mesh.vertex_buffer.slice(..));
+        pass.set_index_buffer(scene.mesh.index_buffer.slice(..), scene.mesh.index_format);
+        pass.draw_indexed(0..scene.mesh.index_count, 0, 0..1);
     }
+    scene.queue.submit(Some(encoder.finish()));
+    let mut pixels = Vec::new();
+    scene
+        .target
+        .read_rgba8_into(&scene.device, &scene.queue, &mut pixels)
+        .expect("readback");
+    pixels
+}
+
+fn write_outputs(dir: &str, name: &str, pixels: &[u8]) {
+    std::fs::write(format!("{dir}/{name}.rgba"), pixels).expect("write raw");
+    let file = File::create(format!("{dir}/{name}.png")).expect("create png");
+    let mut enc = png::Encoder::new(BufWriter::new(file), WIDTH, HEIGHT);
+    enc.set_color(png::ColorType::Rgba);
+    enc.set_depth(png::BitDepth::Eight);
+    let mut writer = enc.write_header().expect("png header");
+    writer.write_image_data(pixels).expect("png data");
+}
+
+fn main() {
+    let dir = std::env::args()
+        .nth(1)
+        .unwrap_or_else(|| "tmp/visor2/paridade".to_string());
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    let scene = build_scene();
+    let layouts = PipelineLayouts::new(&scene.device);
+    let pbr = PbrPipeline::new(
+        &scene.device,
+        FORMAT,
+        1,
+        layouts.clone(),
+        Some(wgpu::Face::Back),
+        None,
+        true,
+    );
+    let instanced = InstancingPipeline::new(
+        &scene.device,
+        FORMAT,
+        1,
+        layouts,
+        Some(wgpu::Face::Back),
+        None,
+        true,
+    );
+    let pbr_pixels = draw_one(&scene, &pbr.inner, &scene.model, &[0]);
+    write_outputs(&dir, "pbr", &pbr_pixels);
+    let instanced_pixels = draw_one(&scene, &instanced.inner, &scene.instance, &[]);
+    write_outputs(&dir, "instanced", &instanced_pixels);
+    let _ = std::marker::PhantomData::<Vertex>;
+    println!(
+        "pbr hash-ready bytes={} instanced bytes={}",
+        pbr_pixels.len(),
+        instanced_pixels.len()
+    );
 }
