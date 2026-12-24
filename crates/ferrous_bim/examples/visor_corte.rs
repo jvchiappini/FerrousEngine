@@ -65,9 +65,7 @@ fn capture(dir: &str, width: u32, height: u32) -> Result<(), String> {
         .renderer
         .set_clip_planes(&[ClipPlane::new(Vec3::new(1.0, 0.0, 0.0), Vec3::ZERO)]);
     let mut camera = BimCamera::new(width as f32 / height as f32);
-    camera.set_target(Vec3::new(0.0, 0.0, 0.0));
-    camera.set_distance(8.5);
-    camera.set_near_far(0.1, 200.0);
+    camera.frame_box(Vec3::splat(-2.4), Vec3::splat(2.4));
     camera.set_standard_view(StandardView::Right);
     camera.orbit(-0.38, 0.30);
     let core = camera.to_core_camera();
