@@ -4,15 +4,15 @@
   "slug": "session",
   "title": "FerrousEngine: sesión de edición de texto para teclado del celular y composición",
   "level": "feature",
-  "summary": "La aplicación publica cada cuadro el campo editado; el motor sincroniza un único elemento de texto oculto en la web, entrega reemplazos mínimos con selección y la composición en curso subrayada, enfoca dentro del gesto, y publica el alto visible de visualViewport. En escritorio usa los eventos IME de winit con la misma interfaz.",
-  "trigger": "Un cuadro de texto recibe foco; llegan eventos de composición, input, Enter o Escape; cambia el tamaño visible del navegador.",
+  "summary": "La aplicación publica cada cuadro el campo editado; el motor sincroniza un único elemento de texto oculto y sin ajuste de línea en la web, entrega reemplazos mínimos con selección, la composición en curso subrayada, eventos de navegación visual y atajos al lienzo, enfoca dentro del gesto solo sobre el campo y publica el alto visible de visualViewport. Ignora pedidos atrasados de la app y en escritorio usa los mismos eventos IME.",
+  "trigger": "Un cuadro de texto recibe foco; llegan eventos de composición, input, Enter, teclas de navegación o atajos; cambia el tamaño visible del navegador.",
   "status": "draft",
   "base_version": 0,
   "nodes": [
     {
       "key": "publish",
       "kind": "action",
-      "label": "AppContext::set_text_input publica el campo activo o None",
+      "label": "AppContext::set_text_input publica el campo activo o None (incluye field_rect)",
       "impl_status": "implemented",
       "code_file": "crates/ferrous_engine/src/text_input/mod.rs",
       "code_symbol": "TextInputSession::set_request"
@@ -36,7 +36,7 @@
     {
       "key": "c_stale",
       "kind": "decision",
-      "label": "¿El pedido no aplicó aún los cambios del motor (texto igual al último enviado)?",
+      "label": "¿El pedido de la app es un estado ya superado por el motor o el control?",
       "impl_status": "implemented",
       "code_file": "crates/ferrous_engine/src/text_input/mod.rs",
       "code_symbol": "TextInputSession::set_request"
@@ -44,7 +44,7 @@
     {
       "key": "keep",
       "kind": "action",
-      "label": "Conserva el documento del motor y sincroniza solo la selección",
+      "label": "Conserva el documento/cursor del motor y en el control ignora el sync viejo",
       "impl_status": "implemented",
       "code_file": "crates/ferrous_engine/src/text_input/mod.rs",
       "code_symbol": "TextInputSession::set_request"
@@ -52,7 +52,7 @@
     {
       "key": "sync_dom",
       "kind": "action",
-      "label": "En wasm sincroniza el textarea oculto (fixed, opacity 0, 16 px, inputmode, enterkeyhint) y lo enfoca si corresponde",
+      "label": "En wasm sincroniza el textarea oculto sin ajuste (wrap off, white-space pre), bounds, inputmode, enterkeyhint y enfoca si corresponde",
       "impl_status": "implemented",
       "code_file": "crates/ferrous_engine/src/text_input/bridge.rs",
       "code_symbol": "sync"
@@ -92,7 +92,7 @@
     {
       "key": "replace",
       "kind": "action",
-      "label": "Entrega Replace { range, text, selection } con el rango mínimo en bytes",
+      "label": "Entrega Replace { range, text, selection } con el rango mínimo en bytes; ignora estados atrasados",
       "impl_status": "implemented",
       "code_file": "crates/ferrous_engine/src/text_input/mod.rs",
       "code_symbol": "TextInputSession::platform_snapshot"
@@ -100,7 +100,7 @@
     {
       "key": "selection",
       "kind": "action",
-      "label": "Entrega Selection si solo se movió el cuidado",
+      "label": "Entrega Selection si solo se movió el cursor",
       "impl_status": "implemented",
       "code_file": "crates/ferrous_engine/src/text_input/mod.rs",
       "code_symbol": "TextInputSession::platform_snapshot"
@@ -108,23 +108,23 @@
     {
       "key": "c_enter",
       "kind": "decision",
-      "label": "¿Enter/remate de línea en campo que envía (Android 229 incluido)?",
+      "label": "¿El salto es Enter (o Android insertLineBreak / input con salto exacto al cursor) y no Shift+Enter en multiline?",
       "impl_status": "implemented",
       "code_file": "crates/ferrous_engine/src/text_input/bridge.js",
-      "code_symbol": "__ferrousTextInput.sync"
+      "code_symbol": "handleLineBreakBeforeInput"
     },
     {
       "key": "submit",
       "kind": "action",
-      "label": "Evita el salto de línea y entrega Submit",
+      "label": "Restaura el valor previo al salto de Enter y entrega Submit sin borrar saltos de contenido",
       "impl_status": "implemented",
       "code_file": "crates/ferrous_engine/src/text_input/bridge.js",
-      "code_symbol": "submitAndStrip"
+      "code_symbol": "revertLineBreak"
     },
     {
       "key": "gesture",
       "kind": "action",
-      "label": "pointerdown/touchend enfocan el control oculto dentro del gesto del usuario",
+      "label": "pointerdown/touchend solo enfocan si el punto cae dentro de field_rect y sin parpadear",
       "impl_status": "implemented",
       "code_file": "crates/ferrous_engine/src/text_input/bridge.js",
       "code_symbol": "onGesture"
@@ -148,37 +148,273 @@
     {
       "key": "end",
       "kind": "end",
-      "label": "La aplicación aplica el reemplazo a su buffer o el campo queda sin sesión",
+      "label": "La aplicación aplica el reemplazo a su buffer, navega o el campo queda sin sesión",
       "impl_status": "implemented",
       "code_file": "crates/ferrous_engine/src/context.rs",
       "code_symbol": "AppContext::drain_text_input"
+    },
+    {
+      "key": "c_linebreak",
+      "kind": "decision",
+      "label": "¿El input introduce exactamente un salto en el cursor con tipo de salto (no pegar/dictar)?",
+      "impl_status": "implemented",
+      "code_file": "crates/ferrous_engine/src/text_input/bridge.js",
+      "code_symbol": "isLineBreakInsertion"
+    },
+    {
+      "key": "c_shift",
+      "kind": "decision",
+      "label": "¿multiline con Shift+Enter?",
+      "impl_status": "implemented",
+      "code_file": "crates/ferrous_engine/src/text_input/bridge.js",
+      "code_symbol": "handleLineBreakBeforeInput"
+    },
+    {
+      "key": "navigate",
+      "kind": "action",
+      "label": "Previene flechas verticales, Inicio, Fin, Re Pág y Av Pág (con/sin Shift) y emite Navigate",
+      "impl_status": "implemented",
+      "code_file": "crates/ferrous_engine/src/text_input/bridge.js",
+      "code_symbol": "bindElement"
+    },
+    {
+      "key": "shortcut",
+      "kind": "action",
+      "label": "Escape, Tab y Ctrl/Cmd+letra no de edición se reenvían al lienzo; edición queda en el control y los snapshots mantienen el texto",
+      "impl_status": "implemented",
+      "code_file": "crates/ferrous_engine/src/text_input/bridge.js",
+      "code_symbol": "handleShortcutKeyDown"
+    },
+    {
+      "key": "c_tap",
+      "kind": "decision",
+      "label": "¿El toque cae dentro de field_rect?",
+      "impl_status": "implemented",
+      "code_file": "crates/ferrous_engine/src/text_input/bridge.js",
+      "code_symbol": "onGesture"
     }
   ],
   "edges": [
-    {"from_node": "publish", "to_node": "c_switching", "label": null, "kind": "normal"},
-    {"from_node": "c_switching", "to_node": "reset", "label": "sí", "kind": "normal"},
-    {"from_node": "c_switching", "to_node": "c_stale", "label": "no", "kind": "normal"},
-    {"from_node": "c_stale", "to_node": "keep", "label": "sí", "kind": "normal"},
-    {"from_node": "c_stale", "to_node": "sync_dom", "label": "no", "kind": "normal"},
-    {"from_node": "reset", "to_node": "sync_dom", "label": null, "kind": "normal"},
-    {"from_node": "keep", "to_node": "sync_dom", "label": null, "kind": "normal"},
-    {"from_node": "sync_dom", "to_node": "snapshot", "label": "eventos del navegador", "kind": "normal"},
-    {"from_node": "snapshot", "to_node": "c_composing", "label": null, "kind": "normal"},
-    {"from_node": "c_composing", "to_node": "composition", "label": "sí", "kind": "normal"},
-    {"from_node": "c_composing", "to_node": "c_changed", "label": "no", "kind": "normal"},
-    {"from_node": "c_changed", "to_node": "replace", "label": "sí", "kind": "normal"},
-    {"from_node": "c_changed", "to_node": "selection", "label": "no", "kind": "normal"},
-    {"from_node": "replace", "to_node": "end", "label": null, "kind": "normal"},
-    {"from_node": "selection", "to_node": "end", "label": null, "kind": "normal"},
-    {"from_node": "composition", "to_node": "snapshot", "label": "siguiente evento", "kind": "normal"},
-    {"from_node": "submit", "to_node": "end", "label": null, "kind": "normal"},
-    {"from_node": "c_enter", "to_node": "submit", "label": "sí", "kind": "normal"},
-    {"from_node": "gesture", "to_node": "sync_dom", "label": "enfoca", "kind": "normal"},
-    {"from_node": "viewport", "to_node": "end", "label": null, "kind": "normal"},
-    {"from_node": "native", "to_node": "c_composing", "label": "IME", "kind": "normal"}
+    {
+      "from_node": "publish",
+      "to_node": "c_switching",
+      "label": null,
+      "kind": "normal"
+    },
+    {
+      "from_node": "c_switching",
+      "to_node": "reset",
+      "label": "sí",
+      "kind": "normal"
+    },
+    {
+      "from_node": "c_switching",
+      "to_node": "c_stale",
+      "label": "no",
+      "kind": "normal"
+    },
+    {
+      "from_node": "c_stale",
+      "to_node": "keep",
+      "label": "sí",
+      "kind": "normal"
+    },
+    {
+      "from_node": "c_stale",
+      "to_node": "sync_dom",
+      "label": "no",
+      "kind": "normal"
+    },
+    {
+      "from_node": "reset",
+      "to_node": "sync_dom",
+      "label": null,
+      "kind": "normal"
+    },
+    {
+      "from_node": "keep",
+      "to_node": "sync_dom",
+      "label": null,
+      "kind": "normal"
+    },
+    {
+      "from_node": "sync_dom",
+      "to_node": "snapshot",
+      "label": "eventos del navegador",
+      "kind": "normal"
+    },
+    {
+      "from_node": "snapshot",
+      "to_node": "c_composing",
+      "label": null,
+      "kind": "normal"
+    },
+    {
+      "from_node": "c_composing",
+      "to_node": "composition",
+      "label": "sí",
+      "kind": "normal"
+    },
+    {
+      "from_node": "c_composing",
+      "to_node": "c_changed",
+      "label": "no",
+      "kind": "normal"
+    },
+    {
+      "from_node": "c_changed",
+      "to_node": "replace",
+      "label": "sí",
+      "kind": "normal"
+    },
+    {
+      "from_node": "c_changed",
+      "to_node": "selection",
+      "label": "no",
+      "kind": "normal"
+    },
+    {
+      "from_node": "replace",
+      "to_node": "end",
+      "label": null,
+      "kind": "normal"
+    },
+    {
+      "from_node": "selection",
+      "to_node": "end",
+      "label": null,
+      "kind": "normal"
+    },
+    {
+      "from_node": "composition",
+      "to_node": "snapshot",
+      "label": "siguiente evento",
+      "kind": "normal"
+    },
+    {
+      "from_node": "submit",
+      "to_node": "end",
+      "label": null,
+      "kind": "normal"
+    },
+    {
+      "from_node": "c_enter",
+      "to_node": "submit",
+      "label": "sí",
+      "kind": "normal"
+    },
+    {
+      "from_node": "gesture",
+      "to_node": "sync_dom",
+      "label": "enfoca",
+      "kind": "normal"
+    },
+    {
+      "from_node": "viewport",
+      "to_node": "end",
+      "label": null,
+      "kind": "normal"
+    },
+    {
+      "from_node": "native",
+      "to_node": "c_composing",
+      "label": "IME",
+      "kind": "normal"
+    },
+    {
+      "from_node": "sync_dom",
+      "to_node": "navigate",
+      "label": "foco y teclado",
+      "kind": "normal"
+    },
+    {
+      "from_node": "sync_dom",
+      "to_node": "shortcut",
+      "label": "teclas del control",
+      "kind": "normal"
+    },
+    {
+      "from_node": "sync_dom",
+      "to_node": "c_tap",
+      "label": "gesto",
+      "kind": "normal"
+    },
+    {
+      "from_node": "c_tap",
+      "to_node": "gesture",
+      "label": "sí",
+      "kind": "normal"
+    },
+    {
+      "from_node": "c_tap",
+      "to_node": "end",
+      "label": "no",
+      "kind": "normal"
+    },
+    {
+      "from_node": "navigate",
+      "to_node": "end",
+      "label": null,
+      "kind": "normal"
+    },
+    {
+      "from_node": "shortcut",
+      "to_node": "end",
+      "label": null,
+      "kind": "normal"
+    },
+    {
+      "from_node": "sync_dom",
+      "to_node": "c_enter",
+      "label": "salto de línea",
+      "kind": "normal"
+    },
+    {
+      "from_node": "c_enter",
+      "to_node": "c_shift",
+      "label": "antes de enviar",
+      "kind": "normal"
+    },
+    {
+      "from_node": "c_shift",
+      "to_node": "snapshot",
+      "label": "sí: salto de contenido",
+      "kind": "normal"
+    },
+    {
+      "from_node": "c_shift",
+      "to_node": "c_linebreak",
+      "label": "no",
+      "kind": "normal"
+    },
+    {
+      "from_node": "c_linebreak",
+      "to_node": "submit",
+      "label": "sí: Enter",
+      "kind": "normal"
+    },
+    {
+      "from_node": "c_linebreak",
+      "to_node": "snapshot",
+      "label": "no: contenido o letra",
+      "kind": "normal"
+    },
+    {
+      "from_node": "snapshot",
+      "to_node": "c_linebreak",
+      "label": "input sin composición",
+      "kind": "normal"
+    }
   ],
   "loops": [
-    {"nodes": ["snapshot", "c_composing", "composition"], "exit_condition": "compositionend/input no composing"}
+    {
+      "nodes": [
+        "snapshot",
+        "c_composing",
+        "composition"
+      ],
+      "exit_condition": "compositionend/input no composing"
+    }
   ],
   "gaps": []
 }
