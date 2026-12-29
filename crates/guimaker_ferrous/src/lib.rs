@@ -38,5 +38,5 @@ mod text;
 mod texture;
 
 pub use mapper::{encode, GuiMakerRenderer};
-pub use text::{BundledGlyphs, FerrousTextSystem, GlyphSource};
+pub use text::{BundledGlyphs, FerrousTextSystem, GlyphSource, UI_FONT};
 pub use texture::TextureMap;

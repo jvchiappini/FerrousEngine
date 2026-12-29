@@ -19,12 +19,14 @@
     clippy::cast_possible_wrap
 )] // reason: row, column and pixel values are bounded UI quantities
 
+pub mod flow_list;
 pub mod focus;
 pub mod gesture;
 pub mod grapheme;
 pub mod scroll;
 pub mod shortcut;
 pub mod text_editor;
+pub mod text_selection;
 pub mod tree;
 pub mod virtual_list;
 

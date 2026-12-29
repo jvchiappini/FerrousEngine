@@ -32,12 +32,17 @@ use std::ops::Range;
 
 use ferrous_font::layout::{layout_block, TextAlign, TextStyle as FontTextStyle};
 use ferrous_font::{charset, system, GlyphLayout, LayoutData};
-use guimaker::text::{Ellipsis, Glyph, Line, TextShape, TextStyle as UiTextStyle, TextSystem};
+use guimaker::text::{
+    Ellipsis, FaceSpan, Glyph, Line, TextFace, TextShape, TextStyle as UiTextStyle, TextSystem,
+    MONO_SPACE,
+};
 use guimaker::theme::{FontFamily, FontWeight};
 
 /// The font embedded in the engine repository, used when no source provides a
-/// face. It is Roboto Regular, the engine's UI fallback font.
-const BUNDLED_BYTES: &[u8] = include_bytes!("../../../assets/fonts/Roboto-Regular.ttf");
+/// face: Roboto Regular plus its bold, italic and mono letters. A host passes
+/// the same bytes to the engine, so text is painted with what was measured.
+pub const UI_FONT: &[u8] = include_bytes!("../../../assets/fonts/Roboto-UI.ttf");
+const BUNDLED_BYTES: &[u8] = UI_FONT;
 
 /// Advance used for a character no face has a glyph for, in em units.
 ///
@@ -76,6 +81,8 @@ impl GlyphSource for BundledGlyphs {
 pub struct FerrousTextSystem {
     source: Box<dyn GlyphSource>,
     faces: HashMap<(u8, u16), LayoutData>,
+    /// The same faces with their emphasis letters, built on first use.
+    styled: HashMap<(u8, u16), LayoutData>,
     fallback: Vec<FontFamily>,
     extras: Vec<LayoutData>,
     lazy_loads: usize,
@@ -100,6 +107,7 @@ impl FerrousTextSystem {
         Self {
             source,
             faces: HashMap::new(),
+            styled: HashMap::new(),
             fallback: Vec::new(),
             extras: Vec::new(),
             lazy_loads: 0,
@@ -252,6 +260,23 @@ impl FerrousTextSystem {
         Some(key)
     }
 
+    /// Builds the face with its emphasis letters on first use.
+    fn ensure_styled(&mut self, family: FontFamily, weight: FontWeight) -> bool {
+        let key = Self::key(family, weight);
+        if self.styled.contains_key(&key) {
+            return true;
+        }
+        let bytes = self.source.bytes(family, weight).unwrap_or(BUNDLED_BYTES);
+        let chars = charset::latin_western()
+            .into_iter()
+            .chain(TextFace::charset());
+        let Ok(data) = LayoutData::from_bytes(bytes, chars) else {
+            return false;
+        };
+        self.styled.insert(key, data);
+        true
+    }
+
     /// The primary face plus the lazily loaded extras, primary first.
     fn all_faces(&self, key: (u8, u16)) -> Vec<&LayoutData> {
         let mut faces = Vec::with_capacity(1 + self.extras.len());
@@ -288,6 +313,92 @@ impl TextSystem for FerrousTextSystem {
             &faces, &mut shape, style, max_width, max_lines, ellipsis, text,
         );
         shape
+    }
+
+    fn shape_faces(
+        &mut self,
+        text: &str,
+        spans: &[FaceSpan],
+        style: UiTextStyle,
+        max_width: Option<f32>,
+        max_lines: Option<u16>,
+        ellipsis: Ellipsis,
+    ) -> TextShape {
+        let key = (!spans.is_empty())
+            .then(|| self.prepare(text, style))
+            .flatten()
+            .filter(|_| self.ensure_styled(style.family, weight_enum(style.weight)));
+        let Some(key) = key else {
+            return self.shape_clamped(text, style, max_width, max_lines, ellipsis);
+        };
+        let mut faces = vec![&self.styled[&key]];
+        faces.extend(self.extras.iter());
+        let mapped = MappedText::new(text, spans, faces[0]);
+        let mut shape = shape_wrapped(&faces, &mapped.text, style, max_width);
+        clamp_shape(
+            &faces,
+            &mut shape,
+            style,
+            max_width,
+            max_lines,
+            ellipsis,
+            &mapped.text,
+        );
+        mapped.restore(&mut shape);
+        shape
+    }
+}
+
+/// A text with its emphasised letters replaced by their code points in the
+/// face, and the way back to the original bytes.
+struct MappedText {
+    text: String,
+    /// `(mapped byte, original byte, original character)`, in order.
+    starts: Vec<(usize, usize, char)>,
+    len: usize,
+}
+
+impl MappedText {
+    fn new(text: &str, spans: &[FaceSpan], font: &LayoutData) -> Self {
+        let mut mapped = String::with_capacity(text.len());
+        let mut starts = Vec::with_capacity(text.len());
+        for (byte, ch) in text.char_indices() {
+            let letter = TextFace::at(spans, byte).map(ch);
+            starts.push((mapped.len(), byte, ch));
+            mapped.push(if font.supports(letter) { letter } else { ch });
+        }
+        Self {
+            text: mapped,
+            starts,
+            len: text.len(),
+        }
+    }
+
+    fn original(&self, byte: usize) -> usize {
+        let index = self.starts.partition_point(|(mapped, ..)| *mapped < byte);
+        self.starts
+            .get(index)
+            .map_or(self.len, |(_, original, _)| *original)
+    }
+
+    fn restore(&self, shape: &mut TextShape) {
+        for glyph in &mut shape.glyphs {
+            // The appended ellipsis covers no text and keeps its character.
+            if glyph.byte_start < glyph.byte_end {
+                let index = self
+                    .starts
+                    .partition_point(|(mapped, ..)| *mapped < glyph.byte_start);
+                if let Some((.., ch)) = self.starts.get(index) {
+                    glyph.ch = *ch;
+                }
+            }
+            glyph.byte_start = self.original(glyph.byte_start);
+            glyph.byte_end = self.original(glyph.byte_end);
+        }
+        for line in &mut shape.lines {
+            line.start = self.original(line.start);
+            line.end = self.original(line.end);
+        }
     }
 }
 
@@ -422,7 +533,7 @@ fn wrap_paragraph(
             first = false;
             previous = Some((face, glyph));
             end = next;
-            if ch == ' ' {
+            if ch == ' ' || ch == MONO_SPACE {
                 last_space_end = Some(next);
             }
             cursor = next;
@@ -608,7 +719,7 @@ fn append_ellipsis(
 #[cfg(test)]
 mod tests {
     use super::{count_f32, FerrousTextSystem, GlyphSource};
-    use guimaker::text::{Ellipsis, TextStyle, TextSystem};
+    use guimaker::text::{Ellipsis, TextFace, TextStyle, TextSystem};
     use guimaker::theme::{FontFamily, FontWeight};
 
     fn style(size: f32) -> TextStyle {
@@ -638,6 +749,74 @@ mod tests {
         );
         assert_eq!(system.face_count(), 1);
         assert_eq!(system.lazy_loads(), 0, "ASCII opens no fallback face");
+    }
+
+    /// Every face span is measured with its own letters, and the result speaks
+    /// about the original text: selection and carets work on it unchanged.
+    #[test]
+    fn measures_each_span_with_its_face() {
+        let mut system = FerrousTextSystem::new();
+        let text = "muro ancho i\u{f1}i i\u{f1}i fin";
+        let bold = text.find("ancho").expect("bold");
+        let mono = text.find("i\u{f1}i").expect("mono");
+        let spans = [
+            (bold, TextFace::Regular),
+            (bold + 5, TextFace::Bold),
+            (mono, TextFace::Regular),
+            (mono + 4, TextFace::Mono),
+            (text.len(), TextFace::Regular),
+        ];
+        let plain = system.shape(text, style(14.0), None);
+        let shape = system.shape_faces(text, &spans, style(14.0), None, None, Ellipsis::None);
+        let letters = |shape: &guimaker::text::TextShape| -> String {
+            let glyphs = shape.glyphs.iter();
+            glyphs
+                .map(|glyph| format!("{}{}-{} ", glyph.ch, glyph.byte_start, glyph.byte_end))
+                .collect()
+        };
+        assert_eq!(letters(&shape), letters(&plain));
+        assert_eq!((shape.lines[0].start, shape.lines[0].end), (0, text.len()));
+        // Mono letters share one advance; the plain ones after them do not.
+        let advances: Vec<f32> = shape.glyphs.iter().map(|glyph| glyph.advance).collect();
+        let first = text[..mono].chars().count();
+        assert!((advances[first] - advances[first + 1]).abs() < 1e-3);
+        assert!((advances[first + 4] - advances[first + 5]).abs() > 1.0);
+        assert!(shape.width > plain.width + 5.0);
+        // Wrapping keeps every line inside the width and loses no text.
+        let wrapped =
+            system.shape_faces(text, &spans, style(14.0), Some(60.0), None, Ellipsis::None);
+        assert!(wrapped.lines.len() > 1);
+        assert!(wrapped.lines.iter().all(|line| line.width <= 60.1));
+        let joined: String = wrapped
+            .lines
+            .iter()
+            .map(|line| &text[line.start..line.end])
+            .collect();
+        assert_eq!(joined, text);
+    }
+
+    #[test]
+    fn a_font_without_emphasis_letters_measures_as_regular() {
+        struct Plain;
+        impl GlyphSource for Plain {
+            fn bytes(&self, _family: FontFamily, _weight: FontWeight) -> Option<&[u8]> {
+                Some(include_bytes!("../../../assets/fonts/Roboto-Regular.ttf"))
+            }
+        }
+        let mut system = FerrousTextSystem::with_source(Box::new(Plain));
+        let spans = [(4, TextFace::Bold)];
+        let bold = system.shape_faces("muro", &spans, style(14.0), None, None, Ellipsis::None);
+        assert_eq!(bold, system.shape("muro", style(14.0), None));
+    }
+
+    #[test]
+    fn the_ui_font_has_every_emphasis_letter() {
+        let data = ferrous_font::LayoutData::from_bytes(super::UI_FONT, TextFace::charset());
+        let data = data.expect("font");
+        let missing: Vec<char> = TextFace::charset()
+            .filter(|ch| !data.supports(*ch))
+            .collect();
+        assert!(missing.is_empty(), "{missing:?}");
     }
 
     #[test]

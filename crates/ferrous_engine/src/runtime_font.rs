@@ -112,7 +112,13 @@ impl RuntimeFont {
         let Ok(parser) = ferrous_font::FontParser::new(self.bytes.clone()) else {
             return false;
         };
-        let fallback = system::find_for(&missing);
+        // The OS is only asked for what the app face lacks.
+        let uncovered: Vec<char> = missing
+            .iter()
+            .copied()
+            .filter(|ch| parser.get_glyph_index(*ch) == 0)
+            .collect();
+        let fallback = system::find_for(&uncovered);
         let resolvable = |ch: char| {
             parser.get_glyph_index(ch) != 0
                 || fallback.iter().any(|(_, covered)| covered.contains(&ch))

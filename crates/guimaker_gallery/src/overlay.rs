@@ -137,6 +137,7 @@ fn text_command(theme: &Theme, cursor: Vec2, anchor: Rect, sentence: String) -> 
         end: length,
         color: theme.role(ColorRole::Text),
         strong: false,
+        italic: false,
         mono: false,
         link: false,
     };

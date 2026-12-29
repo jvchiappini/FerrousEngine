@@ -28,7 +28,7 @@ use crate::story::Story;
 use crate::{GalleryError, Result};
 
 /// The Roboto face the engine bundles and `FerrousTextSystem` measures with.
-const ROBOTO: &[u8] = include_bytes!("../../../assets/fonts/Roboto-Regular.ttf");
+const ROBOTO: &[u8] = guimaker_ferrous::UI_FONT;
 
 /// A rendered frame: width, height and tightly packed, top-left-origin RGBA8.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -346,6 +346,10 @@ fn story_font(device: &Device, queue: &Queue, display_list: &DisplayList) -> Fon
                 if !ch.is_whitespace() && !chars.contains(&ch) {
                     chars.push(ch);
                 }
+            }
+            if run.has_emphasis() {
+                let faces = guimaker::text::TextFace::charset();
+                chars.extend(faces.filter(|ch| !chars.contains(ch)).collect::<Vec<_>>());
             }
         }
     }

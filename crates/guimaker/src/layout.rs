@@ -518,8 +518,14 @@ impl LayoutEngine {
                 if shape_keys.get(node_id.index()).copied() != Some(key)
                     || shapes.get(node_id.index()).is_none_or(Option::is_none)
                 {
-                    let shape = text_system.shape_clamped(
+                    let faces = node
+                        .text
+                        .as_ref()
+                        .map(crate::style::TextSpec::faces)
+                        .unwrap_or_default();
+                    let shape = text_system.shape_faces(
                         text,
+                        &faces,
                         resolved_text.text.style,
                         width,
                         resolved_text.max_lines,

@@ -10,12 +10,14 @@ pub mod actions;
 pub mod containers;
 pub mod display;
 pub mod inputs;
+pub mod markdown;
 pub mod overlays;
 
 pub use actions::*;
 pub use containers::*;
 pub use display::*;
 pub use inputs::*;
+pub use markdown::markdown_block;
 pub use overlays::*;
 
 use std::sync::Arc;

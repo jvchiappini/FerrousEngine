@@ -13,7 +13,11 @@
     clippy::unused_self,
     clippy::trivially_copy_pass_by_ref
 )] // reason: font-unit arithmetic and one shaping pass per text run
+mod faces;
+pub mod markdown;
 mod metrics;
+
+pub use faces::{FaceSpan, TextFace, MONO_SPACE};
 
 use crate::theme::{FontFamily, TypeStyle};
 
@@ -171,6 +175,20 @@ pub trait TextSystem {
         max_lines: Option<u16>,
         ellipsis: Ellipsis,
     ) -> TextShape;
+
+    /// Shapes a run whose spans use different faces. The default ignores them,
+    /// which is right for a system with a single face.
+    fn shape_faces(
+        &mut self,
+        text: &str,
+        _faces: &[FaceSpan],
+        style: TextStyle,
+        max_width: Option<f32>,
+        max_lines: Option<u16>,
+        ellipsis: Ellipsis,
+    ) -> TextShape {
+        self.shape_clamped(text, style, max_width, max_lines, ellipsis)
+    }
 }
 
 /// Shapes text from the committed `Inter` advance table.

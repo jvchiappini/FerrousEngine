@@ -1233,6 +1233,7 @@ impl<Msg: Clone> Ui<Msg> {
                         end,
                         color: span.tone.map_or(foreground, |tone| tone.color(&self.theme)),
                         strong: span.strong,
+                        italic: span.italic,
                         mono: span.mono,
                         link: span.link,
                     });
@@ -1276,6 +1277,14 @@ impl<Msg: Clone> Ui<Msg> {
                         }
                     }
                 }
+                underline_links(
+                    &mut commands,
+                    id,
+                    text_rect,
+                    shape,
+                    &spans,
+                    resolved.text.style,
+                );
                 commands.push(DrawCommand::Text {
                     node: id,
                     rect: text_rect,
@@ -1416,6 +1425,38 @@ fn caret_x(shape: &crate::text::TextShape, line_index: usize, byte: usize) -> f3
         x = glyph.x + glyph.advance;
     }
     x.max(0.0).min(line.width.max(0.0))
+}
+
+/// Draws a line under every link span, one per text line it touches.
+fn underline_links(
+    commands: &mut Vec<DrawCommand>,
+    node: NodeId,
+    rect: Rect,
+    shape: &crate::text::TextShape,
+    spans: &[TextSpanStyle],
+    style: crate::text::TextStyle,
+) {
+    let thickness = (style.size / 14.0).max(1.0);
+    for span in spans.iter().filter(|span| span.link) {
+        for (index, line) in shape.lines.iter().enumerate() {
+            let (from, to) = (span.start.max(line.start), span.end.min(line.end));
+            if from >= to {
+                continue;
+            }
+            let (x0, x1) = (caret_x(shape, index, from), caret_x(shape, index, to));
+            commands.push(DrawCommand::Rect {
+                node,
+                rect: Rect::new(
+                    rect.x + x0,
+                    rect.y + line.baseline + style.descent() * 0.4,
+                    (x1 - x0).max(0.0),
+                    thickness,
+                ),
+                color: span.color,
+                radii: [0.0; 4],
+            });
+        }
+    }
 }
 
 fn content_box(rect: Rect, resolved: &crate::style::ResolvedStyle) -> Rect {

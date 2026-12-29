@@ -1768,6 +1768,7 @@ fn hash_text(text: &TextSpec, hash: &mut Fnv) {
             None => hash.write_u8(0),
         }
         hash.write_bool(span.strong);
+        hash.write_bool(span.italic);
         hash.write_bool(span.mono);
         hash.write_bool(span.link);
     }

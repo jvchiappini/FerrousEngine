@@ -513,9 +513,11 @@ pub struct Span {
     pub role: Option<TypeRole>,
     /// Bold emphasis.
     pub strong: bool,
+    /// Italic emphasis.
+    pub italic: bool,
     /// Monospace emphasis.
     pub mono: bool,
-    /// Link emphasis (accent + underline).
+    /// Link emphasis (underline; the tone sets the colour).
     pub link: bool,
 }
 
@@ -528,9 +530,16 @@ impl Span {
             tone: None,
             role: None,
             strong: false,
+            italic: false,
             mono: false,
             link: false,
         }
+    }
+
+    /// The face the run is drawn with.
+    #[must_use]
+    pub const fn face(&self) -> crate::text::TextFace {
+        crate::text::TextFace::from_marks(self.strong, self.italic, self.mono)
     }
 
     /// The plain text of the run.
@@ -560,6 +569,26 @@ impl TextSpec {
             max_lines: None,
             ellipsis: Ellipsis::None,
         }
+    }
+
+    /// The end and face of each span; empty when they are all regular.
+    #[must_use]
+    pub fn faces(&self) -> Vec<crate::text::FaceSpan> {
+        if self
+            .spans
+            .iter()
+            .all(|span| span.face() == crate::text::TextFace::Regular)
+        {
+            return Vec::new();
+        }
+        let mut end = 0;
+        self.spans
+            .iter()
+            .map(|span| {
+                end += span.text.len();
+                (end, span.face())
+            })
+            .collect()
     }
 
     /// The concatenated plain text, used for measurement and debug output.

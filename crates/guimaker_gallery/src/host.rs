@@ -634,6 +634,10 @@ impl<A: GuiApp> FerrousApp for GuiHost<A> {
         for command in &self.frame.display_list.commands {
             if let guimaker::display_list::DrawCommand::Text { run, .. } = command {
                 ctx.request_glyphs(&run.text);
+                if run.has_emphasis() {
+                    // All the faces at once: one bake, not one per new letter.
+                    ctx.request_glyphs(&guimaker::text::TextFace::charset().collect::<String>());
+                }
             }
         }
         self.app.tick(ctx);

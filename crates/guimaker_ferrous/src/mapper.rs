@@ -17,6 +17,7 @@ use guimaker::display_list::{
     DisplayList, DrawCommand, Gradient, ImageFit, TextRun, TextSpanStyle,
 };
 use guimaker::geom::{Rect, Size};
+use guimaker::text::MONO_SPACE;
 use guimaker::theme::tokens::BACKDROP_TINT_ALPHA;
 use guimaker::theme::Color;
 
@@ -971,19 +972,23 @@ fn paint_line<F: BaselineGlyphs + ?Sized>(gui: &mut GuiBatch, font: &F, line: &L
     let mut pen = line.origin[0];
     let mut previous: Option<char> = None;
     for (offset, ch) in line.text.char_indices() {
+        let span = span_at(line.spans, line.line_start + offset);
+        // The letter of the span's face, once the atlas has it.
+        let letter = span.map_or(ch, |span| span.face().map(ch));
+        let ch = if letter == ch || font.advance(letter).is_some() {
+            letter
+        } else {
+            ch
+        };
         if let Some(left_char) = previous {
             pen += font.kerning(left_char, ch) * line.size;
         }
         previous = Some(ch);
         let advance = font.advance(ch).unwrap_or(0.5);
-        if !ch.is_whitespace() {
+        if !ch.is_whitespace() && ch != MONO_SPACE {
             if let Some(uv) = font.uv(ch) {
-                let color = span_color(
-                    line.spans,
-                    line.line_start + offset,
-                    line.base,
-                    line.opacity,
-                );
+                let mut color = span.map_or(line.base, |span| span.color).to_linear();
+                color[3] *= line.opacity;
                 gui.push_text(TextQuad {
                     pos: [pen + left * line.size, line.origin[1] - top * line.size],
                     size: cell,
@@ -1000,14 +1005,10 @@ fn paint_line<F: BaselineGlyphs + ?Sized>(gui: &mut GuiBatch, font: &F, line: &L
     gui.update_last_segment();
 }
 
-fn span_color(spans: &[TextSpanStyle], byte: usize, base: Color, opacity: f32) -> [f32; 4] {
-    let color = spans
+fn span_at(spans: &[TextSpanStyle], byte: usize) -> Option<&TextSpanStyle> {
+    spans
         .iter()
         .find(|span| byte >= span.start && byte < span.end)
-        .map_or(base, |span| span.color);
-    let mut linear = color.to_linear();
-    linear[3] *= opacity;
-    linear
 }
 
 #[cfg(test)]
@@ -1372,6 +1373,7 @@ mod tests {
                     end: 1,
                     color: Color::WHITE,
                     strong: false,
+                    italic: false,
                     mono: false,
                     link: false,
                 },
@@ -1380,6 +1382,7 @@ mod tests {
                     end: 2,
                     color: Color::BLACK,
                     strong: false,
+                    italic: false,
                     mono: false,
                     link: false,
                 },
@@ -1409,6 +1412,7 @@ mod tests {
             end,
             color,
             strong: false,
+            italic: false,
             mono: false,
             link: false,
         };

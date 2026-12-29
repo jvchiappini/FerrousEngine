@@ -63,6 +63,8 @@ pub struct TextSpanStyle {
     pub color: Color,
     /// Bold emphasis.
     pub strong: bool,
+    /// Italic emphasis.
+    pub italic: bool,
     /// Monospace emphasis.
     pub mono: bool,
     /// Link emphasis.
@@ -86,7 +88,24 @@ pub struct TextRun {
     pub ellipsis: Option<f32>,
 }
 
+impl TextSpanStyle {
+    /// The face the span is drawn with.
+    #[must_use]
+    pub const fn face(&self) -> crate::text::TextFace {
+        crate::text::TextFace::from_marks(self.strong, self.italic, self.mono)
+    }
+}
+
 impl TextRun {
+    /// Whether any span needs the emphasis letters
+    /// ([`TextFace::charset`](crate::text::TextFace::charset)) in the atlas.
+    #[must_use]
+    pub fn has_emphasis(&self) -> bool {
+        self.spans
+            .iter()
+            .any(|span| span.face() != crate::text::TextFace::Regular)
+    }
+
     /// The end ellipsis of a shaped run: its x on the last line, when the
     /// shaper appended one (a glyph that covers no text).
     #[must_use]
