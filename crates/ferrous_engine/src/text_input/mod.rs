@@ -83,6 +83,27 @@ impl EnterKeyType {
     }
 }
 
+/// A visual-line-dependent navigation key forwarded to the application.
+///
+/// The hidden browser control never wraps text and lets the application own
+/// line layout, so these keys arrive as navigation events instead of moving
+/// the native caret.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextNavigation {
+    /// Move one visual line up.
+    Up,
+    /// Move one visual line down.
+    Down,
+    /// Move to the start of the visual line.
+    Home,
+    /// Move to the end of the visual line.
+    End,
+    /// Move one visible page up.
+    PageUp,
+    /// Move one visible page down.
+    PageDown,
+}
+
 /// A rectangle in logical/CSS window pixels (top-left origin).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct CursorRect {
@@ -107,6 +128,9 @@ pub struct TextSessionRequest {
     pub selection: Range<usize>,
     /// Caret rectangle in logical/CSS window pixels.
     pub cursor: CursorRect,
+    /// Tappable field rectangle in logical/CSS pixels, when the host knows it.
+    /// Browser gestures only refocus the control inside this rectangle.
+    pub field_rect: Option<CursorRect>,
     /// Whether the field accepts line breaks.
     pub multiline: bool,
     /// The soft keyboard kind.
@@ -141,6 +165,16 @@ pub enum TextInputEvent {
     Submit {
         /// The field identity.
         field: u64,
+    },
+    /// A visual-line navigation key that the application must apply to its
+    /// own text layout (the browser control is unwrapped).
+    Navigate {
+        /// The field identity.
+        field: u64,
+        /// Which navigation key was pressed.
+        key: TextNavigation,
+        /// Whether Shift was held (extend selection).
+        shift: bool,
     },
     /// Escape or the platform cancelled editing.
     Cancel {
@@ -185,6 +219,9 @@ pub struct TextInputSession {
     viewport_offset_top: f32,
     dom_dirty: bool,
     focus_pending: bool,
+    /// App-visible states already superseded by platform edits. A request
+    /// carrying one of them is a lagging frame, not a programmatic change.
+    stale_states: VecDeque<(String, Range<usize>)>,
 }
 
 impl TextInputSession {
@@ -270,14 +307,17 @@ impl TextInputSession {
 
     /// Publishes the field being edited this frame, or `None`.
     ///
-    /// A request whose `text` is still the last one the application sent does
-    /// not roll back edits the platform already reported: those are applied by
-    /// the application on the following frame. Once the application applies
-    /// them, its text equals the session document and is acknowledged.
+    /// A request carrying a state already superseded by platform edits (an old
+    /// text or caret from a lagging frame) does not roll back the session
+    /// document or its selection, nor cancel an ongoing composition. Once the
+    /// application applies the reported edits, its text and selection equal
+    /// the session document and are acknowledged; then later programmatic
+    /// changes are accepted again.
     pub fn set_request(&mut self, request: Option<TextSessionRequest>) {
         let Some(mut request) = request else {
             if let Some(previous) = self.active.take() {
                 self.composition = None;
+                self.stale_states.clear();
                 self.events.push_back(TextInputEvent::Cancel {
                     field: previous.field,
                 });
@@ -299,36 +339,71 @@ impl TextInputSession {
             self.last_app_text = request.text.clone();
             self.last_app_selection = request.selection.clone();
             self.composition = None;
+            self.stale_states.clear();
             self.dom_dirty = true;
             self.focus_pending = true;
             self.active = Some(request);
             return;
         }
-        let app_text_changed = request.text != self.last_app_text;
-        if app_text_changed {
-            if request.text == self.doc_text {
-                self.doc_selection = request.selection.clone();
-            } else {
-                self.doc_text = request.text.clone();
-                self.doc_selection = request.selection.clone();
-                self.composition = None;
-                self.dom_dirty = true;
-            }
+        if self.is_stale_request(&request) {
             self.last_app_text = request.text.clone();
             self.last_app_selection = request.selection.clone();
-        } else if request.selection != self.last_app_selection {
-            self.last_app_selection = request.selection.clone();
-            if self.composition.is_none() && request.selection != self.doc_selection {
+            let previous = self.active.replace(request.clone());
+            self.mark_metadata_dirty(previous.as_ref(), &request);
+            return;
+        }
+        if request.text == self.doc_text {
+            if request.selection == self.doc_selection {
+                self.stale_states.clear();
+            } else if self.composition.is_none() {
                 self.doc_selection = request.selection.clone();
+                self.stale_states.clear();
                 self.dom_dirty = true;
             }
+        } else {
+            self.doc_text = request.text.clone();
+            self.doc_selection = request.selection.clone();
+            self.composition = None;
+            self.stale_states.clear();
+            self.dom_dirty = true;
         }
+        self.last_app_text = request.text.clone();
+        self.last_app_selection = request.selection.clone();
         let previous = self.active.replace(request.clone());
+        self.mark_metadata_dirty(previous.as_ref(), &request);
+    }
+
+    fn is_stale_request(&self, request: &TextSessionRequest) -> bool {
+        if request.text == self.doc_text && request.selection == self.doc_selection {
+            return false;
+        }
+        self.stale_states.iter().rev().any(|(text, selection)| {
+            text == &request.text
+                && (request.text != self.doc_text || selection == &request.selection)
+        })
+    }
+
+    fn remember_doc_state(&mut self) {
+        let current = (self.doc_text.clone(), self.doc_selection.clone());
+        if self.stale_states.back() != Some(&current) {
+            self.stale_states.push_back(current);
+            if self.stale_states.len() > 512 {
+                self.stale_states.pop_front();
+            }
+        }
+    }
+
+    fn mark_metadata_dirty(
+        &mut self,
+        previous: Option<&TextSessionRequest>,
+        request: &TextSessionRequest,
+    ) {
         let metadata_changed = previous.is_none_or(|previous| {
             previous.cursor != request.cursor
                 || previous.multiline != request.multiline
                 || previous.keyboard != request.keyboard
                 || previous.enter != request.enter
+                || previous.field_rect != request.field_rect
         });
         if metadata_changed {
             self.dom_dirty = true;
@@ -364,6 +439,7 @@ impl TextInputSession {
         self.composition = None;
         if value == self.doc_text {
             if selection != self.doc_selection {
+                self.remember_doc_state();
                 self.doc_selection = selection.clone();
                 self.events
                     .push_back(TextInputEvent::Selection { field, selection });
@@ -372,6 +448,7 @@ impl TextInputSession {
             return;
         }
         let (range, text) = diff(&self.doc_text, &value);
+        self.remember_doc_state();
         self.doc_text = value;
         self.doc_selection = selection.clone();
         self.events.push_back(TextInputEvent::Replace {
@@ -388,6 +465,17 @@ impl TextInputSession {
         if let Some(active) = self.active.as_ref() {
             self.events.push_back(TextInputEvent::Submit {
                 field: active.field,
+            });
+        }
+    }
+
+    /// The platform reported a visual-line navigation key.
+    pub fn platform_navigate(&mut self, key: TextNavigation, shift: bool) {
+        if let Some(active) = self.active.as_ref() {
+            self.events.push_back(TextInputEvent::Navigate {
+                field: active.field,
+                key,
+                shift,
             });
         }
     }
@@ -452,6 +540,7 @@ impl TextInputSession {
         next.push_str(&self.doc_text[range.end..]);
         let caret = range.start + text.len();
         let selection = caret..caret;
+        self.remember_doc_state();
         self.doc_text = next;
         self.doc_selection = selection.clone();
         self.events.push_back(TextInputEvent::Replace {

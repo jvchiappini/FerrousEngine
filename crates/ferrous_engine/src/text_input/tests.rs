@@ -2,7 +2,7 @@
 
 use super::{
     utf16_to_bytes, CursorRect, EnterKeyType, KeyboardType, PlatformSnapshot, TextComposition,
-    TextInputEvent, TextInputSession, TextSessionRequest,
+    TextInputEvent, TextInputSession, TextNavigation, TextSessionRequest,
 };
 
 fn request(field: u64, text: &str, selection: std::ops::Range<usize>) -> TextSessionRequest {
@@ -16,6 +16,7 @@ fn request(field: u64, text: &str, selection: std::ops::Range<usize>) -> TextSes
             width: 2.0,
             height: 20.0,
         },
+        field_rect: None,
         multiline: true,
         keyboard: KeyboardType::Text,
         enter: EnterKeyType::Send,
@@ -338,4 +339,77 @@ fn visual_viewport_height_is_published() {
     assert_eq!(session.viewport_offset_top(), 12.0);
     session.set_viewport(f32::NAN, 0.0);
     assert_eq!(session.visible_height(), Some(420.0));
+}
+
+#[test]
+fn lagging_app_requests_never_roll_back_document_or_selection() {
+    let mut session = TextInputSession::new();
+    session.set_request(Some(request(12, "", 0..0)));
+    let mut produced = String::new();
+    let mut lagging = vec![String::new()];
+    for index in 0..200 {
+        let ch = char::from(b'a' + (index % 26) as u8);
+        produced.push(ch);
+        let len = produced.len();
+        session.platform_snapshot(snapshot(&produced, len, len, false));
+        // The application responds two frames late with an old whole text and caret.
+        let stale = &lagging[lagging
+            .len()
+            .saturating_sub(2)
+            .min(index.min(lagging.len() - 1))];
+        let stale_len = stale.len();
+        session.set_request(Some(request(12, stale, stale_len..stale_len)));
+        lagging.push(produced.clone());
+    }
+    assert_eq!(session.document_text(), produced);
+    assert_eq!(session.document_selection(), 200..200);
+}
+
+#[test]
+fn stale_requests_do_not_break_an_ongoing_composition() {
+    let mut session = TextInputSession::new();
+    session.set_request(Some(request(13, "", 0..0)));
+    let mut typed = String::new();
+    for ch in "hola".chars() {
+        typed.push(ch);
+        let len = typed.len();
+        session.platform_snapshot(snapshot(&typed, len, len, false));
+    }
+    session.platform_snapshot(snapshot("holan", 5, 5, true));
+    assert_eq!(session.composition().map(|c| c.text.as_str()), Some("n"));
+    session.set_request(Some(request(13, "hol", 3..3)));
+    assert_eq!(session.composition().map(|c| c.text.as_str()), Some("n"));
+    session.set_request(Some(request(13, "hola", 0..0)));
+    assert_eq!(session.composition().map(|c| c.text.as_str()), Some("n"));
+    assert_eq!(session.document_selection(), 4..4);
+    session.platform_snapshot(snapshot("holañ", 6, 6, false));
+    assert_eq!(session.document_text(), "holañ");
+    assert_eq!(session.document_selection(), 6..6);
+    session.set_request(Some(request(13, "hola", 4..4)));
+    assert_eq!(session.document_text(), "holañ");
+    assert_eq!(session.document_selection(), 6..6);
+}
+
+#[test]
+fn navigation_keys_are_delivered_as_events() {
+    let mut session = TextInputSession::new();
+    session.set_request(Some(request(14, "hola", 4..4)));
+    let _ = session.take_focus_request();
+    session.platform_navigate(TextNavigation::Home, false);
+    session.platform_navigate(TextNavigation::Down, true);
+    assert_eq!(
+        session.drain_events(),
+        vec![
+            TextInputEvent::Navigate {
+                field: 14,
+                key: TextNavigation::Home,
+                shift: false,
+            },
+            TextInputEvent::Navigate {
+                field: 14,
+                key: TextNavigation::Down,
+                shift: true,
+            },
+        ]
+    );
 }

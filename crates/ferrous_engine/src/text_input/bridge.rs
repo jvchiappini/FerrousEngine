@@ -18,7 +18,9 @@ use js_sys::{Array, Function, Object, Reflect};
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::{JsCast, JsValue};
 
-use super::{utf16_to_bytes, PlatformSnapshot, TextInputSession, TextSessionRequest};
+use super::{
+    utf16_to_bytes, PlatformSnapshot, TextInputSession, TextNavigation, TextSessionRequest,
+};
 
 const BRIDGE_JS: &str = include_str!("bridge.js");
 
@@ -26,6 +28,7 @@ enum Queued {
     Snapshot(PlatformSnapshot),
     Submit,
     Cancel,
+    Navigate(TextNavigation, bool),
     Viewport(f32, f32),
 }
 
@@ -86,6 +89,24 @@ fn enqueue(value: &JsValue) {
         }
         "submit" => QUEUE.with(|queue| queue.borrow_mut().push_back(Queued::Submit)),
         "cancel" => QUEUE.with(|queue| queue.borrow_mut().push_back(Queued::Cancel)),
+        "navigate" => {
+            let key = match string_property(&object, "key").as_str() {
+                "up" => Some(TextNavigation::Up),
+                "down" => Some(TextNavigation::Down),
+                "home" => Some(TextNavigation::Home),
+                "end" => Some(TextNavigation::End),
+                "pageup" => Some(TextNavigation::PageUp),
+                "pagedown" => Some(TextNavigation::PageDown),
+                _ => None,
+            };
+            if let Some(key) = key {
+                let shift = Reflect::get(&object, &JsValue::from_str("shift"))
+                    .ok()
+                    .and_then(|value| value.as_bool())
+                    .unwrap_or(false);
+                QUEUE.with(|queue| queue.borrow_mut().push_back(Queued::Navigate(key, shift)));
+            }
+        }
         "viewport" => {
             let height = number_property(&object, "height") as f32;
             let offset_top = number_property(&object, "offsetTop") as f32;
@@ -121,6 +142,7 @@ pub fn pump(session: &mut TextInputSession) {
             Queued::Snapshot(snapshot) => session.platform_snapshot(snapshot),
             Queued::Submit => session.platform_submit(),
             Queued::Cancel => session.platform_cancel(),
+            Queued::Navigate(key, shift) => session.platform_navigate(key, shift),
             Queued::Viewport(height, offset_top) => session.set_viewport(height, offset_top),
         }
     }
@@ -181,6 +203,18 @@ fn active_payload(
         &JsValue::from_f64(f64::from(request.cursor.height)),
     );
     set(&object, "cursor", cursor.into());
+    match request.field_rect {
+        Some(rect) => {
+            let bounds = Array::of4(
+                &JsValue::from_f64(f64::from(rect.x)),
+                &JsValue::from_f64(f64::from(rect.y)),
+                &JsValue::from_f64(f64::from(rect.width)),
+                &JsValue::from_f64(f64::from(rect.height)),
+            );
+            set(&object, "bounds", bounds.into());
+        }
+        None => set(&object, "bounds", JsValue::NULL),
+    }
     set(&object, "multiline", JsValue::from_bool(request.multiline));
     set(
         &object,
