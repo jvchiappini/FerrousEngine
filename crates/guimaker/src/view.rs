@@ -179,6 +179,10 @@ pub struct Node<Msg> {
     pub icon_path: Option<Arc<str>>,
     /// Polyline points, when the node is a path.
     pub path_points: Option<Arc<[Vec2]>>,
+    /// Whether the node is inside a selectable-text container.
+    pub selectable: bool,
+    /// Document-block position of a selectable text node.
+    pub text_block: Option<crate::style::TextBlockBinding>,
 }
 
 impl<Msg> Node<Msg> {
@@ -703,6 +707,42 @@ impl<Msg> Element<Msg> {
         self
     }
 
+    /// Marks this container as selectable text.
+    ///
+    /// Dragging over descendant text selects across blocks as one document;
+    /// double click selects a word, triple click a block and Shift+click
+    /// extends. Descendant text nodes bind automatically to their stable path
+    /// unless they call [`Self::text_block`] or [`Self::not_selectable`].
+    #[must_use]
+    pub fn selectable_text(mut self) -> Self {
+        self.style.selectable_text = true;
+        self
+    }
+
+    /// Binds a text node to `block`, starting at `start` bytes in the block's
+    /// plain text. Its end is the end of this node's text.
+    #[must_use]
+    pub fn text_block(mut self, block: u64, start: usize) -> Self {
+        let end = start + self.text.as_ref().map_or(0, crate::style::TextSpec::len);
+        self.style.text_block = Some(crate::style::TextBlockBinding { block, start, end });
+        self
+    }
+
+    /// Binds a text node to an explicit byte range of `block`'s plain text.
+    #[must_use]
+    pub fn text_block_span(mut self, block: u64, start: usize, end: usize) -> Self {
+        self.style.text_block = Some(crate::style::TextBlockBinding { block, start, end });
+        self
+    }
+
+    /// Keeps this text node out of a surrounding selectable-text container
+    /// (list bullets, markers and other visual-only text).
+    #[must_use]
+    pub fn not_selectable(mut self) -> Self {
+        self.style.text_block_exclude = true;
+        self
+    }
+
     /// Anchors this node to sibling `index` as an absolute overlay.
     ///
     /// The overlay is placed at the sibling's right edge plus `offset` and
@@ -1153,6 +1193,28 @@ impl<Msg> Tree<Msg> {
             path.write_u32(sibling_index);
         }
         let path_hash = path.finish();
+        let inherited_selectable = parent
+            .and_then(|parent| self.nodes.get(parent.index()))
+            .is_some_and(|node| node.selectable);
+        let selectable = element.style.selectable_text || inherited_selectable;
+        let text_block = if element.kind == NodeKind::Text && !element.style.text_block_exclude {
+            if let Some(binding) = element.style.text_block {
+                Some(binding)
+            } else if selectable {
+                element
+                    .text
+                    .as_ref()
+                    .map(|text| crate::style::TextBlockBinding {
+                        block: path_hash,
+                        start: 0,
+                        end: text.len(),
+                    })
+            } else {
+                None
+            }
+        } else {
+            None
+        };
         let has_visual = element.style.visual.bg != crate::style::StateRoles::default()
             || element.style.visual.border != crate::style::StateRoles::default()
             || element.style.visual.tone != crate::style::StateTones::default()
@@ -1179,6 +1241,8 @@ impl<Msg> Tree<Msg> {
             image: element.image,
             icon_path: element.icon_path.clone(),
             path_points: element.path_points.clone(),
+            selectable,
+            text_block,
         });
 
         let mut children = Vec::with_capacity(element.children.len());
@@ -1509,6 +1573,17 @@ fn hash_style(style: &Style, hash: &mut Fnv) {
         }
         None => hash.write_u8(0),
     }
+    hash.write_bool(style.selectable_text);
+    match style.text_block {
+        Some(binding) => {
+            hash.write_u8(1);
+            hash.write_u64(binding.block);
+            hash.write_u64(binding.start as u64);
+            hash.write_u64(binding.end as u64);
+        }
+        None => hash.write_u8(0),
+    }
+    hash.write_bool(style.text_block_exclude);
     hash.write_bool(style.tone_explicit);
     hash_responsive(&style.radius, hash, |value, hash| {
         hash.write_u32(radius_discriminant(*value));

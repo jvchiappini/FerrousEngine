@@ -503,6 +503,7 @@ impl ScrollAxes {
 }
 
 /// One run of text with its own tone and emphasis.
+#[allow(clippy::struct_excessive_bools)] // reason: independent emphasis flags
 #[derive(Clone, Debug, PartialEq)]
 pub struct Span {
     /// The run's text.
@@ -589,6 +590,18 @@ impl TextSpec {
                 (end, span.face())
             })
             .collect()
+    }
+
+    /// The byte length of the concatenated plain text.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.spans.iter().map(|span| span.text.len()).sum()
+    }
+
+    /// Whether the text has no bytes.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.spans.iter().all(|span| span.text.is_empty())
     }
 
     /// The concatenated plain text, used for measurement and debug output.
@@ -686,6 +699,22 @@ pub struct Anchor {
     pub side: crate::overlay::Side,
 }
 
+/// Where a selectable text node sits inside its document block.
+///
+/// `block` is a stable document identity ordered in reading order (monotonic
+/// in the document); `start..end` is the node's byte range inside that block's
+/// plain text. Selection endpoints are `(block, byte)`, so they survive layout
+/// changes, scrolling and virtualised rows that are not built.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct TextBlockBinding {
+    /// Stable block identity (monotonic in document order).
+    pub block: u64,
+    /// Byte offset of this node's text in the block's plain text.
+    pub start: usize,
+    /// Byte offset one past this node's text.
+    pub end: usize,
+}
+
 /// Everything a view can say about one element.
 ///
 /// Defaults are the good ones: a column, no padding, body text, transparent
@@ -764,6 +793,12 @@ pub struct Style {
     pub caret: Option<usize>,
     /// The selection byte range of a text node, drawn as real rects.
     pub selection: Option<(usize, usize)>,
+    /// Marks a container whose descendant text can be selected with the mouse.
+    pub selectable_text: bool,
+    /// Explicit binding of a text node to a document block.
+    pub text_block: Option<TextBlockBinding>,
+    /// Excludes a text node from automatic selectable-text binding.
+    pub text_block_exclude: bool,
     /// Whether [`Self::tone`] was set explicitly (otherwise it is inherited).
     pub tone_explicit: bool,
     /// A backdrop blur radius, in spacing tokens, behind the node.
@@ -863,6 +898,9 @@ impl Default for Style {
             stroke_width: None,
             caret: None,
             selection: None,
+            selectable_text: false,
+            text_block: None,
+            text_block_exclude: false,
             tone_explicit: false,
             backdrop_blur: None,
             hidden: false,

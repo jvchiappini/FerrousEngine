@@ -24,6 +24,7 @@ pub mod focus;
 pub mod gesture;
 pub mod grapheme;
 pub mod scroll;
+pub mod select;
 pub mod shortcut;
 pub mod text_editor;
 pub mod text_selection;
@@ -40,7 +41,9 @@ use crate::view::{NodeId, Tree};
 use focus::{FocusOrder, FocusScope};
 use gesture::{Gesture, GestureConfig, GestureRecognizer};
 pub use scroll::{ScrollController, ScrollKind};
+use select::TextHit;
 use shortcut::{Chord, ShortcutKey, ShortcutRegistry};
+use text_selection::{TextPosition, TextSelection};
 
 /// A pointer button.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -131,9 +134,25 @@ pub enum InputEvent {
     Text(String),
     /// The modifier state changed.
     Modifiers(Modifiers),
+    /// A finger touched the screen.
+    TouchDown {
+        /// Position in logical pixels.
+        position: Vec2,
+    },
+    /// A finger moved while touching the screen.
+    TouchMove {
+        /// Position in logical pixels.
+        position: Vec2,
+    },
+    /// A finger left the screen.
+    TouchUp {
+        /// Position in logical pixels.
+        position: Vec2,
+    },
 }
 
 /// Persistent input and interaction state.
+#[allow(clippy::struct_excessive_bools)] // reason: independent pointer, touch and selection flags
 #[derive(Clone, Debug)]
 pub struct InputState {
     /// The last pointer position.
@@ -185,6 +204,24 @@ pub struct InputState {
     /// The focus ring is drawn only while this is true, so a pointer click
     /// focuses a control without painting a keyboard ring.
     pub keyboard_focus: bool,
+    /// Selection over read-only selectable text blocks (identity + byte).
+    pub text_selection: TextSelection,
+    /// A pointer drag is selecting read-only text.
+    pub text_selecting: bool,
+    /// Stable path of the selectable container the drag started in.
+    pub text_select_path: Option<u64>,
+    /// The pointer is over selectable text (cursor becomes `Text`).
+    pub text_cursor: bool,
+    /// A finger is down and may become a long-press selection or drag-scroll.
+    pub touch_active: bool,
+    /// Position where a touch long press would start selecting.
+    pub touch_candidate: Option<TextPosition>,
+    /// Selectable root of the touch candidate.
+    pub touch_select_path: Option<u64>,
+    /// Scroll container that a finger drag scrolls before a long press.
+    pub touch_scroll_path: Option<u64>,
+    /// Last touch position, for drag deltas.
+    pub touch_last: Vec2,
 }
 
 impl Default for InputState {
@@ -221,6 +258,15 @@ impl InputState {
             overlay_openers: Vec::new(),
             drag_button: None,
             keyboard_focus: false,
+            text_selection: TextSelection::default(),
+            text_selecting: false,
+            text_select_path: None,
+            text_cursor: false,
+            touch_active: false,
+            touch_candidate: None,
+            touch_select_path: None,
+            touch_scroll_path: None,
+            touch_last: Vec2::ZERO,
         }
     }
 
@@ -368,6 +414,9 @@ impl InputState {
     /// The cursor the hovered node asks for.
     #[must_use]
     pub fn cursor<Msg>(&self, tree: &Tree<Msg>) -> Cursor {
+        if self.text_cursor {
+            return Cursor::Text;
+        }
         self.hovered
             .and_then(|id| tree.node(id))
             .map_or(Cursor::Default, |node| node.style.cursor)
@@ -614,6 +663,44 @@ impl<Msg: Clone> RouteContext<'_, Msg> {
         moved
     }
 
+    fn hit_text_at(&self, position: Vec2, root: Option<NodeId>) -> Option<TextHit> {
+        select::hit_text(self.tree, self.layout, position, root)
+    }
+
+    /// Text hit for a press on `hit`: only a selectable container that is not
+    /// itself an action activates selection; links and buttons inside stay
+    /// normal controls.
+    fn text_press_hit(&self, hit: Option<NodeId>, position: Vec2) -> Option<TextHit> {
+        let id = hit?;
+        let node = self.tree.node(id)?;
+        if !node.style.selectable_text || node.action.is_some() {
+            return None;
+        }
+        self.hit_text_at(position, Some(id))
+    }
+
+    fn selection_root_path(&self, hit: &TextHit) -> Option<u64> {
+        select::selectable_root(self.tree, hit.node)
+            .and_then(|id| self.tree.node(id))
+            .map(|node| node.path_hash)
+    }
+
+    fn start_text_selection(&mut self, hit: &TextHit, button: PointerButton, position: Vec2) {
+        let root = self.selection_root_path(hit);
+        let shift = self.input.modifiers.shift;
+        if shift && !self.input.text_selection.is_empty() {
+            self.input.text_selection.extend(hit.position);
+        } else {
+            self.input.text_selection.begin(hit.position);
+        }
+        self.input.text_selecting = true;
+        self.input.text_select_path = root;
+        self.input.text_cursor = true;
+        self.input
+            .gesture
+            .pointer_down(position, button, self.input.now_ms);
+    }
+
     fn activate(&mut self, id: NodeId) {
         if let Some(node) = self.tree.node(id) {
             if let Some(action) = &node.action {
@@ -647,8 +734,33 @@ pub fn route<Msg: Clone>(context: &mut RouteContext<'_, Msg>, event: InputEvent)
                     let _ = delta;
                 }
             }
+            if context.input.text_selecting {
+                let root_path = context.input.text_select_path;
+                let root = root_path.and_then(|path| select::find_by_path(context.tree, path));
+                if let Some(hit) = context.hit_text_at(position, root) {
+                    context.input.text_selection.extend(hit.position);
+                }
+                let _ = select::auto_scroll(
+                    context.tree,
+                    context.layout,
+                    context.store,
+                    root_path,
+                    position,
+                );
+                context.input.text_cursor = true;
+            }
             let hit = context.pick(position);
             context.set_hovered(hit);
+            if !context.input.text_selecting {
+                let over_text = hit.is_some_and(|id| {
+                    context
+                        .tree
+                        .node(id)
+                        .is_some_and(|node| node.style.selectable_text && node.action.is_none())
+                        && context.hit_text_at(position, Some(id)).is_some()
+                });
+                context.input.text_cursor = over_text;
+            }
         }
         InputEvent::PointerDown { position, button } => {
             context.input.keyboard_focus = false;
@@ -668,6 +780,30 @@ pub fn route<Msg: Clone>(context: &mut RouteContext<'_, Msg>, event: InputEvent)
                 context.input.drag_button = None;
                 return;
             }
+            if button == PointerButton::Primary {
+                if let Some(text_hit) = context.text_press_hit(hit, position) {
+                    context.input.touch_active = false;
+                    context.input.pressed = Some(text_hit.node);
+                    context.input.captured = Some(text_hit.node);
+                    context.input.drag_button = Some(button);
+                    context.input.dragging = false;
+                    context.input.drag_total = Vec2::ZERO;
+                    context.start_text_selection(&text_hit, button, position);
+                    return;
+                }
+            }
+            if !context.input.text_selection.is_empty() {
+                let keep = hit.is_some_and(|id| {
+                    context
+                        .tree
+                        .node(id)
+                        .is_some_and(|node| node.action.is_some() || node.interactive)
+                });
+                if !keep {
+                    context.input.text_selection.clear();
+                }
+            }
+            context.input.touch_active = false;
             context.input.pressed = hit;
             context.input.captured = hit;
             context.input.drag_button = Some(button);
@@ -689,6 +825,46 @@ pub fn route<Msg: Clone>(context: &mut RouteContext<'_, Msg>, event: InputEvent)
         InputEvent::PointerUp { position, button } => {
             context.input.pointer = position;
             context.input.scroll.stop();
+            if context.input.text_selecting {
+                context.input.pressed = None;
+                context.input.captured = None;
+                context.input.drag_button = None;
+                let gesture =
+                    context
+                        .input
+                        .gesture
+                        .pointer_up(position, button, context.input.now_ms);
+                context.input.last_gesture = gesture;
+                context.input.text_selecting = false;
+                context.input.dragging = false;
+                if let Some(Gesture::Click { count, .. }) = gesture {
+                    context.input.click_count = count;
+                    if count >= 2 {
+                        let root = context
+                            .input
+                            .text_select_path
+                            .and_then(|path| select::find_by_path(context.tree, path));
+                        if let Some(hit) = context.hit_text_at(position, root) {
+                            let text = context
+                                .tree
+                                .node(hit.node)
+                                .and_then(|node| node.text.as_ref())
+                                .map(crate::style::TextSpec::text)
+                                .unwrap_or_default();
+                            if count >= 3 {
+                                context.input.text_selection.select_binding(hit.binding);
+                            } else {
+                                context.input.text_selection.select_word_local(
+                                    hit.binding,
+                                    hit.local_byte,
+                                    &text,
+                                );
+                            }
+                        }
+                    }
+                }
+                return;
+            }
             let released = context.input.captured.take();
             let pressed = context.input.pressed.take();
             context.input.drag_button = None;
@@ -723,6 +899,9 @@ pub fn route<Msg: Clone>(context: &mut RouteContext<'_, Msg>, event: InputEvent)
             context.input.pointer_seen = false;
             context.input.gesture.pointer_left();
             context.input.dragging = false;
+            context.input.text_cursor = false;
+            context.input.text_selecting = false;
+            context.input.touch_active = false;
             if let Some(pressed) = context.input.pressed.take() {
                 if let Some(node) = context.tree.node(pressed) {
                     context.store.set_pressed(node.path_hash, false);
@@ -732,6 +911,9 @@ pub fn route<Msg: Clone>(context: &mut RouteContext<'_, Msg>, event: InputEvent)
         }
         InputEvent::FocusLost => {
             context.set_hovered(None);
+            context.input.text_cursor = false;
+            context.input.text_selecting = false;
+            context.input.touch_active = false;
             if let Some(pressed) = context.input.pressed.take() {
                 if let Some(node) = context.tree.node(pressed) {
                     context.store.set_pressed(node.path_hash, false);
@@ -753,6 +935,78 @@ pub fn route<Msg: Clone>(context: &mut RouteContext<'_, Msg>, event: InputEvent)
         } => {
             context.input.pointer = position;
             context.scroll_at(position, delta, kind);
+        }
+        InputEvent::TouchDown { position } => {
+            context.input.pointer = position;
+            context.input.pointer_seen = true;
+            context.input.touch_active = true;
+            context.input.touch_last = position;
+            context.input.text_selecting = false;
+            let hit = context.pick(position);
+            let text_hit = context.text_press_hit(hit, position);
+            let root = text_hit.and_then(|hit| select::selectable_root(context.tree, hit.node));
+            context.input.touch_candidate = text_hit.map(|hit| hit.position);
+            context.input.touch_select_path = root
+                .and_then(|id| context.tree.node(id))
+                .map(|node| node.path_hash);
+            context.input.touch_scroll_path = root
+                .or(hit)
+                .and_then(|id| select::scroll_ancestor(context.tree, context.layout, id))
+                .map(|(_, path)| path);
+            context.input.gesture.pointer_down(
+                position,
+                PointerButton::Primary,
+                context.input.now_ms,
+            );
+        }
+        InputEvent::TouchMove { position } => {
+            let delta = position - context.input.touch_last;
+            context.input.touch_last = position;
+            context.input.pointer = position;
+            if context.input.text_selecting {
+                let root_path = context.input.text_select_path;
+                let root = root_path.and_then(|path| select::find_by_path(context.tree, path));
+                if let Some(hit) = context.hit_text_at(position, root) {
+                    context.input.text_selection.extend(hit.position);
+                }
+                let _ = select::auto_scroll(
+                    context.tree,
+                    context.layout,
+                    context.store,
+                    root_path,
+                    position,
+                );
+                return;
+            }
+            if let Some(path) = context.input.touch_scroll_path {
+                let _ = select::scroll_by(context.tree, context.layout, context.store, path, delta);
+            }
+            let _ = context
+                .input
+                .gesture
+                .pointer_moved(position, context.input.now_ms);
+        }
+        InputEvent::TouchUp { position } => {
+            context.input.pointer = position;
+            let was_selecting = context.input.text_selecting;
+            context.input.text_selecting = false;
+            let gesture = context.input.gesture.pointer_up(
+                position,
+                PointerButton::Primary,
+                context.input.now_ms,
+            );
+            context.input.last_gesture = gesture;
+            if !was_selecting {
+                if let Some(Gesture::Click { .. }) = gesture {
+                    if let Some(id) = context.pick(position) {
+                        context.activate(id);
+                    }
+                }
+            }
+            context.input.touch_active = false;
+            context.input.touch_candidate = None;
+            context.input.touch_select_path = None;
+            context.input.touch_scroll_path = None;
         }
         InputEvent::KeyDown { key, repeat } => {
             context.input.keyboard_focus = true;

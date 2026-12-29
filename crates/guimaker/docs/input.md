@@ -16,14 +16,16 @@ guimaker::input
 ├── virtual_list   O(1) visible window for uniform rows
 ├── tree           flatten, expand/collapse, navigation, type-ahead
 ├── grapheme       cluster, word and line boundaries
-└── text_editor    caret, selection, clipboard, undo/redo, IME
+├── text_editor    caret, selection, clipboard, undo/redo, IME
+├── text_selection read-only block selection by identity and byte
+└── select         hit testing and edge autoscroll for selectable text
 ```
 
 ## The routing contract
 
 `route` is fed one `InputEvent` at a time (`InputEvent::PointerMoved`,
-`PointerDown/Up`, `Wheel`, `KeyDown/Up`, `Text`, `Modifiers`, `PointerLeft`,
-`FocusLost`). The frame coalesces a run of pointer moves to the latest before
+`PointerDown/Up`, `Wheel`, `KeyDown/Up`, `Text`, `Modifiers`, `TouchDown/Move/Up`,
+`PointerLeft`, `FocusLost`). The frame coalesces a run of pointer moves to the latest before
 routing, so a 1 000 Hz mouse costs one route per frame.
 
 | Operation | Cost | Notes |
@@ -139,3 +141,36 @@ plus pointer sequences, IME, undo coalescing and clipboard cases.
 - Motioner's `scripts/perf_bench.py` feeds at least 30 input instants per
   measured run (`MIN_INPUT_SAMPLES`) and reports p50/p99; a run below that
   prints a FINDING and fails the input-to-present gate.
+
+## Selectable read-only text
+
+A container marked `.selectable_text()` lets a pointer drag over descendant
+text nodes as one document. `Element::text_block(id, start)` (or
+`Element::text_block_span(id, start, end)`) binds a text node to a stable block
+identity and offset; `markdown_block_selectable(block, id)` does this for
+Markdown paragraphs, lists, code and table cells (tabs between cells, newlines
+between rows). Automatic binding falls back to the node's stable path when the
+container is marked and no explicit id is given; `.not_selectable()` keeps
+list bullets out.
+
+Interaction: drag selects, double click selects a word, triple click a block,
+Shift+click extends, hovering text shows the text cursor and dragging to a
+scroll container edge scrolls it. A press on an interactive child (button or
+link) still activates that child. Touch drags scroll; a long press starts
+selecting and the following drag extends.
+
+Selection state is two `(block, byte)` endpoints snapped to grapheme clusters.
+It is keyed by block identity and byte, not coordinates, so text growth,
+scrolling, width changes and virtualised rows that are not built do not move
+it. Painting computes local ranges from each visible node's `TextBlockBinding`
+with the existing `TextShape`; copying uses the application's full block list:
+
+```rust
+let copied = ui.selected_text(&[(block_id, plain_text), ...]);
+```
+
+Table cells already carry `\t` and `\n` inside their block text and code keeps
+its exact text; blocks are joined with `\n`. With no active selection
+`TextSelection` is two `Option` endpoints (no per-paragraph map), the paint
+path skips the selection check per node, and `tests/alloc.rs` measures zero
+allocations and no repaint over ten idle selectable-text frames.

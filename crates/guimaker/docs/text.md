@@ -48,3 +48,13 @@ instead of silently approximating.
 
 The `TextShape` height is `lines * line_height`; the baseline of line *n* is
 `n * line_height + ascent`.
+
+## Selectable Markdown blocks
+
+`components::markdown_block_selectable(block, id)` emits the same Markdown
+blocks bound to a stable block id, ready for a `.selectable_text()` container.
+Paragraphs, headings, quotes and code bind their whole plain text; list items
+exclude the visual bullet; table cells bind their offset inside the block's
+plain text so a selection can copy `tabs` between cells and newlines between
+rows. The block id must be stable and monotonic in reading order (for example
+`row * 1000 + part * 100 + block`).

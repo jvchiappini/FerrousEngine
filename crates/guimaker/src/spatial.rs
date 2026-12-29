@@ -45,7 +45,7 @@ impl HitIndex {
         self.rebuilds += 1;
         self.nodes.clear();
         for node in &tree.nodes {
-            if !node.interactive {
+            if !node.interactive && !node.style.selectable_text {
                 continue;
             }
             let Some(rect) = rects.get(node.id.index()).copied() else {

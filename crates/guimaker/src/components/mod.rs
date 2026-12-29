@@ -17,7 +17,7 @@ pub use actions::*;
 pub use containers::*;
 pub use display::*;
 pub use inputs::*;
-pub use markdown::markdown_block;
+pub use markdown::{markdown_block, markdown_block_selectable};
 pub use overlays::*;
 
 use std::sync::Arc;

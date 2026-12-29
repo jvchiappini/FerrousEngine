@@ -247,6 +247,17 @@ impl<Msg: Clone> Ui<Msg> {
         let dt = self.input.set_time_ms(now_ms);
         if let Some(gesture) = self.input.gesture.tick(now_ms) {
             self.input.last_gesture = Some(gesture);
+            if matches!(gesture, crate::input::gesture::Gesture::LongPress { .. })
+                && self.input.touch_active
+                && !self.input.text_selecting
+            {
+                if let Some(position) = self.input.touch_candidate.take() {
+                    self.input.text_selection.begin(position);
+                    self.input.text_selecting = true;
+                    self.input.text_select_path = self.input.touch_select_path;
+                    self.input.text_cursor = true;
+                }
+            }
         }
         if self.input.scroll.advance((dt / 1000.0) as f32) {
             if let Some(path) = self.input.scroll_target {
@@ -254,6 +265,25 @@ impl<Msg: Clone> Ui<Msg> {
             }
         }
         dt
+    }
+
+    /// The active read-only text selection.
+    #[must_use]
+    pub fn text_selection(&self) -> &crate::input::text_selection::TextSelection {
+        &self.input.text_selection
+    }
+
+    /// The selected text, from the application's full block list (id, plain
+    /// text) in reading order. Works for virtualised documents whose off-screen
+    /// rows are not built.
+    #[must_use]
+    pub fn selected_text(&self, blocks: &[(u64, &str)]) -> String {
+        self.input.text_selection.copy_blocks(blocks)
+    }
+
+    /// Clears the read-only text selection.
+    pub fn clear_text_selection(&mut self) {
+        self.input.text_selection.clear();
     }
 
     /// The input state.
@@ -948,6 +978,7 @@ impl<Msg: Clone> Ui<Msg> {
             style_blur,
             visual,
             has_visual,
+            text_block,
         ) = {
             let node = &self.tree.nodes[id.index()];
             (
@@ -963,7 +994,13 @@ impl<Msg: Clone> Ui<Msg> {
                 node.style.backdrop_blur,
                 node.style.visual,
                 node.has_visual,
+                node.text_block,
             )
+        };
+        let view_selection = if self.input.text_selection.is_empty() {
+            None
+        } else {
+            text_block.and_then(|binding| self.input.text_selection.local_range(binding))
         };
 
         // Plain nodes (no state roles and no accent fill) have a constant
@@ -1071,6 +1108,14 @@ impl<Msg: Clone> Ui<Msg> {
         hash.write_f32(ring_alpha);
         hash.write_bool(ring_drawn);
         hash.write_bool(caret_visible);
+        match &view_selection {
+            Some(range) => {
+                hash.write_u8(1);
+                hash.write_u64(range.start as u64);
+                hash.write_u64(range.end as u64);
+            }
+            None => hash.write_u8(0),
+        }
         hash.write_u8(base_tone as u8);
         hash.write_u8(match self.theme.mode {
             crate::theme::ThemeMode::Dark => 0,
@@ -1252,30 +1297,28 @@ impl<Msg: Clone> Ui<Msg> {
                 // Real selection rects from the shaped glyph positions: one
                 // rect per line the range touches, behind the glyphs.
                 if let Some((start, end)) = self.tree.nodes[id.index()].style.selection {
-                    let (start, end) = (start.min(text.len()), end.min(text.len()));
-                    if start < end {
-                        let selection = self.theme.role(ColorRole::AccentSubtle);
-                        for (line_index, line) in shape.lines.iter().enumerate() {
-                            let from = start.max(line.start);
-                            let to = end.min(line.end);
-                            if from >= to {
-                                continue;
-                            }
-                            let x0 = caret_x(shape, line_index, from);
-                            let x1 = caret_x(shape, line_index, to);
-                            commands.push(DrawCommand::Rect {
-                                node: id,
-                                rect: Rect::new(
-                                    text_rect.x + x0,
-                                    text_rect.y + line_offset(line_index, line_height),
-                                    (x1 - x0).max(1.0),
-                                    line_height,
-                                ),
-                                color: selection,
-                                radii: [0.0; 4],
-                            });
-                        }
-                    }
+                    let color = self.theme.role(ColorRole::AccentSubtle);
+                    paint_selection_range(
+                        &mut commands,
+                        id,
+                        shape,
+                        text_rect,
+                        line_height,
+                        start..end,
+                        color,
+                    );
+                }
+                if let Some(range) = view_selection {
+                    let color = self.theme.role(ColorRole::Selection);
+                    paint_selection_range(
+                        &mut commands,
+                        id,
+                        shape,
+                        text_rect,
+                        line_height,
+                        range,
+                        color,
+                    );
                 }
                 underline_links(
                     &mut commands,
@@ -1405,6 +1448,44 @@ fn line_offset(line_index: usize, line_height: f32) -> f32 {
 
 /// The x offset of `byte` inside `line_index`, from the shaped glyphs.
 ///
+/// Paints the background rects of a byte range over a shaped text node.
+#[allow(clippy::too_many_arguments)] // reason: paint geometry and colour are one rectangle recipe
+fn paint_selection_range(
+    commands: &mut Vec<DrawCommand>,
+    id: NodeId,
+    shape: &crate::text::TextShape,
+    text_rect: Rect,
+    line_height: f32,
+    range: std::ops::Range<usize>,
+    color: crate::theme::Color,
+) {
+    let start = range.start;
+    let end = range.end;
+    if start >= end {
+        return;
+    }
+    for (line_index, line) in shape.lines.iter().enumerate() {
+        let from = start.max(line.start);
+        let to = end.min(line.end);
+        if from >= to {
+            continue;
+        }
+        let x0 = caret_x(shape, line_index, from);
+        let x1 = caret_x(shape, line_index, to);
+        commands.push(DrawCommand::Rect {
+            node: id,
+            rect: Rect::new(
+                text_rect.x + x0,
+                text_rect.y + line_offset(line_index, line_height),
+                (x1 - x0).max(1.0),
+                line_height,
+            ),
+            color,
+            radii: [0.0; 4],
+        });
+    }
+}
+
 /// The caret sits at the left edge of the glyph that starts at `byte`, or at
 /// the current pen position when `byte` is inside a grapheme or past the last
 /// glyph. It never guesses from character counts.

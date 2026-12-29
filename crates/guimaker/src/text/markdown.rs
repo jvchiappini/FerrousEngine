@@ -62,8 +62,10 @@ impl Block {
     #[must_use]
     pub fn plain_text(&self) -> String {
         match self {
-            Self::Paragraph(text) | Self::Heading(_, text) | Self::Quote(text) => plain(text),
-            Self::Item { text, .. } => plain(text),
+            Self::Paragraph(text)
+            | Self::Heading(_, text)
+            | Self::Quote(text)
+            | Self::Item { text, .. } => plain(text),
             Self::Code { text, .. } => text.clone(),
             Self::Table(rows) => rows
                 .iter()

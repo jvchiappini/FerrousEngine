@@ -53,6 +53,7 @@ pub enum Gradient {
 }
 
 /// A text span's resolved emphasis, used by the adapter to colour a shaped run.
+#[allow(clippy::struct_excessive_bools)] // reason: independent emphasis flags
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TextSpanStyle {
     /// Byte start in the command's text.

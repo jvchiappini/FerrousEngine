@@ -1,4 +1,5 @@
 //! The pieces a chat needs: streamed Markdown, uneven rows, wide selections.
+#![allow(clippy::cast_precision_loss)] // reason: test row heights are bounded pixels
 
 use guimaker::input::flow_list::FlowList;
 use guimaker::input::text_selection::{TextPosition, TextSelection};

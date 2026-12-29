@@ -238,7 +238,8 @@ impl ScrollController {
                 let limit = Vec2::splat(MAX_PULL * 4.0);
                 let excess = wanted - next;
                 // Turning back forgets what was still pushing the other way.
-                self.pending = (keep_direction(self.pending, -scaled) + excess).clamp(-limit, limit);
+                self.pending =
+                    (keep_direction(self.pending, -scaled) + excess).clamp(-limit, limit);
                 moved |= excess != Vec2::ZERO;
             }
             if kind == ScrollKind::Pixel {
@@ -343,7 +344,9 @@ impl ScrollController {
             self.pull += self.pull_velocity * step;
             left -= step;
         }
-        self.pull = self.pull.clamp(Vec2::splat(-MAX_PULL), Vec2::splat(MAX_PULL));
+        self.pull = self
+            .pull
+            .clamp(Vec2::splat(-MAX_PULL), Vec2::splat(MAX_PULL));
         if self.pending == Vec2::ZERO
             && self.pull.length_squared() < 0.04
             && self.pull_velocity.length_squared() < 16.0

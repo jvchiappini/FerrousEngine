@@ -157,3 +157,48 @@ fn steady_state_input_allocates_nothing() {
         "steady-state input allocated {measured_bytes} bytes"
     );
 }
+
+#[test]
+fn idle_selectable_text_costs_no_frame_allocations_or_repaint() {
+    let _serial = SERIAL.lock().expect("alloc test lock");
+    let view: Element<()> = Element::scroll(ScrollAxes::Vertical)
+        .key("thread")
+        .width(SizeSpec::Px(320.0))
+        .height(SizeSpec::Px(200.0))
+        .child(
+            Element::column()
+                .key("selectable")
+                .selectable_text()
+                .width(SizeSpec::Fill)
+                .children((0..40u64).map(|index| {
+                    text::<()>(format!("Párrafo {index} con texto seleccionable"))
+                        .key_id(index + 1)
+                        .text_block(index + 1, 0)
+                        .width(SizeSpec::Fill)
+                })),
+        );
+    let mut ui: Ui<()> = Ui::new(Theme::dark());
+    ui.set_viewport(Size::new(360.0, 300.0), 1.0);
+    let mut text = MetricsTextSystem::new();
+    let mut frame = Frame::new();
+    for _ in 0..3 {
+        ui.paint(&view, &mut frame, &mut text);
+    }
+    assert!(ui.text_selection().is_empty());
+    reset();
+    for _ in 0..10 {
+        ui.paint(&view, &mut frame, &mut text);
+        assert!(
+            !frame.stats.repainted,
+            "selectable text repainted while idle"
+        );
+        assert!(frame.display_list.damage.is_empty());
+    }
+    let measured_allocations = allocations();
+    let measured_bytes = bytes();
+    println!(
+        "idle selectable text: {measured_allocations} allocations, {measured_bytes} bytes over 10 frames"
+    );
+    assert_eq!(measured_allocations, 0);
+    assert_eq!(measured_bytes, 0);
+}
