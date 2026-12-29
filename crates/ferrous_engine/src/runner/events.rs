@@ -131,6 +131,71 @@ impl<A: FerrousApp + 'static> Runner<A> {
             self.redraw.request_at(when);
         }
     }
+
+    /// Drains browser text-input snapshots into the session (wasm only).
+    pub(super) fn pump_text_input(&mut self) {
+        #[cfg(target_arch = "wasm32")]
+        crate::text_input::bridge::pump(&mut self.text_input);
+    }
+
+    /// Pushes the active text session to the browser control (wasm only).
+    pub(super) fn sync_text_input(&mut self) {
+        #[cfg(target_arch = "wasm32")]
+        crate::text_input::bridge::sync(&mut self.text_input);
+    }
+
+    /// Feeds desktop IME events into the same text session.
+    fn feed_ime(&mut self, event: &WindowEvent) {
+        match event {
+            WindowEvent::Ime(winit::event::Ime::Preedit(text, _)) => {
+                self.text_input.native_compose(text.clone());
+            }
+            WindowEvent::Ime(winit::event::Ime::Commit(text)) => {
+                self.text_input.native_commit(text.clone());
+            }
+            WindowEvent::Ime(winit::event::Ime::Disabled) => {
+                self.text_input.native_cancel();
+            }
+            _ => {}
+        }
+    }
+
+    /// Delivers one raw event to the app with a context, then applies any
+    /// redraw request it made.
+    fn deliver_window_event(&mut self, event: &WindowEvent) {
+        self.pump_text_input();
+        self.feed_ime(event);
+        let Some(window) = self.window.clone() else {
+            return;
+        };
+        let time = self.clock.peek();
+        let size = self.window_size;
+        let scale = self.scale_factor;
+        let Some((redraw, redraw_at)) = self.with_ctx(
+            &window,
+            time,
+            ferrous_core::RenderStats::default(),
+            ferrous_core::glam::Vec3::ZERO,
+            ferrous_core::glam::Vec3::ZERO,
+            size,
+            scale,
+            |app, ctx| {
+                app.on_window_event(event, ctx);
+                (ctx.redraw_requested, ctx.redraw_at)
+            },
+        ) else {
+            return;
+        };
+        if redraw {
+            self.redraw.request();
+        }
+        if let Some(when) = redraw_at {
+            self.redraw.request_at(when);
+        }
+        // Focus requested during a pointer/touch event must reach the hidden
+        // browser control before this handler returns (iOS user gesture).
+        self.sync_text_input();
+    }
 }
 
 impl<A: FerrousApp + 'static> ApplicationHandler<EngineEvent> for Runner<A> {
@@ -407,7 +472,6 @@ impl<A: FerrousApp + 'static> ApplicationHandler<EngineEvent> for Runner<A> {
             let (mx, my) = (position.x, position.y);
             self.input.set_mouse_position(mx, my);
         }
-        #[cfg(not(target_arch = "wasm32"))]
         if !is_redraw {
             self.deliver_window_event(&event);
         }
@@ -643,38 +707,6 @@ impl<A: FerrousApp + 'static> Runner<A> {
         }
         gate.queue(id, event);
         None
-    }
-
-    /// Delivers one raw event to the app with a context, then applies any
-    /// redraw request it made.
-    fn deliver_window_event(&mut self, event: &WindowEvent) {
-        let Some(window) = self.window.clone() else {
-            return;
-        };
-        let time = self.clock.peek();
-        let size = self.window_size;
-        let scale = self.scale_factor;
-        let Some((redraw, redraw_at)) = self.with_ctx(
-            &window,
-            time,
-            ferrous_core::RenderStats::default(),
-            ferrous_core::glam::Vec3::ZERO,
-            ferrous_core::glam::Vec3::ZERO,
-            size,
-            scale,
-            |app, ctx| {
-                app.on_window_event(event, ctx);
-                (ctx.redraw_requested, ctx.redraw_at)
-            },
-        ) else {
-            return;
-        };
-        if redraw {
-            self.redraw.request();
-        }
-        if let Some(when) = redraw_at {
-            self.redraw.request_at(when);
-        }
     }
 
     /// Installs the GPU state produced by the worker and runs the app setup.

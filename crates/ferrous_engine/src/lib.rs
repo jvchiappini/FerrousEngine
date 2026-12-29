@@ -42,6 +42,7 @@ pub mod renderer;
 mod runner;
 pub mod runtime_font;
 pub mod screenshot;
+pub mod text_input;
 pub mod traits;
 mod window_style;
 pub mod windows;

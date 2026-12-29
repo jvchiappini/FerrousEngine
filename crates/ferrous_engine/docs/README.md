@@ -49,6 +49,7 @@ docs/
 - performance.md         GPU instruments, pass timing, MSAA and target sizes
 - present.md             present modes (Fifo/FifoRelaxed/Mailbox) and pacing
 - memory.md              memory hints and the GPU/CPU inventory
+- text-input.md          mobile keyboard, IME composition and hidden web control
 ```
 
 ## Re-exported types

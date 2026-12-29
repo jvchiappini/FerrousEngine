@@ -49,6 +49,7 @@ impl<A: FerrousApp + 'static> Runner<A> {
     /// Runs `update`, the file drops and everything else that needs the app,
     /// through the one `AppContext` builder.
     fn run_update(&mut self, window: &Arc<Window>, time: Time) -> Option<UpdateOutcome> {
+        self.pump_text_input();
         let size = self.window_size;
         let scale = self.scale_factor;
         let drops = std::mem::take(&mut self.pending_file_drops);
@@ -83,6 +84,7 @@ impl<A: FerrousApp + 'static> Runner<A> {
                     )
                 },
             )?;
+        self.sync_text_input();
         Some(UpdateOutcome {
             screenshot,
             redraw_request,

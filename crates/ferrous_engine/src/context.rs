@@ -71,6 +71,13 @@ pub struct AppContext<'a> {
     /// The window's DPI scale factor (logical to physical).
     pub scale_factor: f64,
 
+    /// The window's text-editing session (soft keyboard / IME bridge).
+    ///
+    /// Call [`TextInputSession::set_request`] each frame with the active field
+    /// or `None`. On the web the engine keeps one hidden text control in sync
+    /// with it; on desktop winit IME events feed the same state machine.
+    pub text_input: &'a mut crate::text_input::TextInputSession,
+
     /// The native window handle (for creating surfaces, grabbing cursor, etc.)
     pub window: &'a Window,
 
@@ -294,6 +301,40 @@ impl<'a> AppContext<'a> {
     /// ```
     pub fn set_render_style(&mut self, style: ferrous_renderer::RenderStyle) {
         self.render.set_style(style);
+    }
+
+    /// Publishes the field being edited this frame (or `None`).
+    pub fn set_text_input(&mut self, request: Option<crate::text_input::TextSessionRequest>) {
+        self.text_input.set_request(request);
+    }
+
+    /// Asks the engine to focus the hidden web text control now.
+    ///
+    /// Call it from `on_window_event` while handling a pointer/touch press: the
+    /// focus call stays inside the user gesture, which iOS requires to open the
+    /// keyboard. Safe to call on desktop (it only marks the request).
+    pub fn focus_text_input(&mut self) {
+        self.text_input.request_focus();
+    }
+
+    /// Drains committed edits, selection moves and submit/cancel events.
+    #[must_use]
+    pub fn drain_text_input(&mut self) -> Vec<crate::text_input::TextInputEvent> {
+        self.text_input.drain_events()
+    }
+
+    /// The height really visible to the user (browser `visualViewport` on the
+    /// web, the window height elsewhere), in logical/CSS pixels.
+    #[must_use]
+    pub fn visible_height(&self) -> f32 {
+        self.text_input.visible_height().unwrap_or_else(|| {
+            let scale = if self.scale_factor.is_finite() && self.scale_factor > 0.0 {
+                self.scale_factor
+            } else {
+                1.0
+            };
+            (f64::from(self.window_size.1) / scale) as f32
+        })
     }
 
     /// Shortcut: window width in physical pixels.

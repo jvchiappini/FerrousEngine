@@ -42,6 +42,8 @@ pub(crate) struct Runner<A: FerrousApp + 'static> {
     pub(super) window_size: (u32, u32),
     /// The window's current DPI scale factor.
     pub(super) scale_factor: f64,
+    /// The window's soft-keyboard/IME text-editing session.
+    pub(super) text_input: crate::text_input::TextInputSession,
     /// The main window plus owned popups (popup-capable hosts only).
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) windows: Option<crate::windows::WindowMap<crate::windows::WinitPopups>>,
@@ -146,6 +148,7 @@ impl<A: FerrousApp + 'static> Runner<A> {
             },
             window_size: (0, 0),
             scale_factor: 1.0,
+            text_input: crate::text_input::TextInputSession::new(),
             #[cfg(not(target_arch = "wasm32"))]
             windows: None,
             runtime_font: None,
@@ -218,6 +221,7 @@ impl<A: FerrousApp + 'static> Runner<A> {
             world,
             viewport,
             asset_server,
+            text_input,
             waker,
             ..
         } = self;
@@ -232,6 +236,7 @@ impl<A: FerrousApp + 'static> Runner<A> {
             time,
             window_size,
             scale_factor,
+            text_input,
             window,
             viewport: *viewport,
             render_stats,
