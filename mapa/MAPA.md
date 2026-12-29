@@ -42,7 +42,7 @@ Generado por `mapa/mapa.py`; no editar a mano. Antes de agregar algo, buscalo ac
 | Módulo | Líneas | Hace | Decisión | Usa | Lo usan |
 |---|---:|---|---|---|---|
 | `ferrous_editor` (queda) | 1500 | Editor propio del motor. | Queda quieto; KONCRETA no lo usa. | assets, core, engine, gui | — |
-| `ferrous_engine` (queda) | 13800 | Junta todo: ventana, tiempo y dibujo. | Queda. KONCRETA entra por aquí. | 2d, assets, core, ecs, font, gpu, gui, renderer, ui_core, ui_render | editor, web, guimaker_designer, guimaker_gallery |
+| `ferrous_engine` (queda) | 15000 | Junta todo: ventana, tiempo y dibujo. | Queda. KONCRETA entra por aquí. | 2d, assets, core, ecs, font, gpu, gui, renderer, ui_core, ui_render | editor, web, guimaker_designer, guimaker_gallery |
 | `ferrous_pathtracer_web` (juntar) | rama `feat/path-tracer` | Muestra el trazador en una página. | Unir con la salida web cuando el visor use el dibujo 3D. | — | — |
 | `ferrous_web` (juntar) | 2000 | El motor para páginas web. | Queda. Tiene medidas y colores definidos dos veces, y ninguna prueba. | 2d, assets, core, ecs, engine, gui, renderer | — |
 | `ferrous_viewer_web` (queda) | 1300 | Entrada web mínima del visor: descripción JSON en metros, capas, corte, selección y dibujo 3D en canvas. | Queda. Depende solo de ferrous_bim; usa WebGPU o WebGL2 y dibuja solo cuando algo cambia. | bim, core | — |
@@ -68,9 +68,9 @@ Generado por `mapa/mapa.py`; no editar a mano. Antes de agregar algo, buscalo ac
 
 | Módulo | Líneas | Hace | Decisión | Usa | Lo usan |
 |---|---:|---|---|---|---|
-| `guimaker` (queda) | 28900 | El sistema de paneles nuevo, el que usa KONCRETA. | Queda. Es el único sistema de paneles a futuro. | core | guimaker_designer, guimaker_ferrous, guimaker_gallery |
+| `guimaker` (queda) | 31000 | El sistema de paneles nuevo, el que usa KONCRETA. | Queda. Es el único sistema de paneles a futuro. | core | guimaker_designer, guimaker_ferrous, guimaker_gallery |
 | `guimaker_designer` (queda) | 800 | Diseñador visual de paneles. | Queda. | engine, guimaker, guimaker_gallery | — |
-| `guimaker_ferrous` (queda) | 2500 | Conecta los paneles nuevos con el dibujo. | Queda. | font, svg, ui_render, guimaker | guimaker_gallery |
+| `guimaker_ferrous` (queda) | 2700 | Conecta los paneles nuevos con el dibujo. | Queda. | font, svg, ui_render, guimaker | guimaker_gallery |
 | `guimaker_gallery` (queda) | 5200 | Muestrario y pruebas de los paneles. | Queda. | engine, font, renderer, ui_render, guimaker, guimaker_ferrous | guimaker_designer |
 
 ## Dependencias declaradas que ningún código usa

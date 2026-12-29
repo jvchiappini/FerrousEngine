@@ -1,0 +1,173 @@
+{
+  "domain": "app",
+  "subsystem": "ferrous-guimaker-selectable-text",
+  "slug": "selection",
+  "title": "GUIMaker: selección de texto de solo lectura entre bloques",
+  "level": "feature",
+  "summary": "Un contenedor marcado selectable_text permite arrastrar sobre párrafos, listas, código y celdas de tabla como un solo documento; la selección vive por identidad de bloque y byte, pinta con TextShape, copia texto plano con saltos y tabulaciones, y no cuesta nada cuando no hay selección.",
+  "trigger": "El puntero presiona o se mueve sobre texto de un contenedor seleccionable; doble/triple clic; Shift+clic; arrastre al borde; toque largo.",
+  "status": "draft",
+  "base_version": 0,
+  "nodes": [
+    {
+      "key": "start",
+      "kind": "trigger",
+      "label": "Puntero sobre un contenedor selectable_text",
+      "impl_status": "implemented",
+      "code_file": "crates/guimaker/src/input/mod.rs",
+      "code_symbol": "route"
+    },
+    {
+      "key": "press",
+      "kind": "action",
+      "label": "PointerDown busca el nodo de texto bajo el puntero",
+      "impl_status": "implemented",
+      "code_file": "crates/guimaker/src/input/select.rs",
+      "code_symbol": "hit_text"
+    },
+    {
+      "key": "c_interactive",
+      "kind": "decision",
+      "label": "¿El blanco es un botón o enlace interactivo?",
+      "impl_status": "implemented",
+      "code_file": "crates/guimaker/src/input/mod.rs",
+      "code_symbol": "RouteContext::text_press_hit"
+    },
+    {
+      "key": "click",
+      "kind": "action",
+      "label": "Sigue el clic normal del control",
+      "impl_status": "implemented",
+      "code_file": "crates/guimaker/src/input/mod.rs",
+      "code_symbol": "route"
+    },
+    {
+      "key": "c_shift",
+      "kind": "decision",
+      "label": "¿Shift con selección activa?",
+      "impl_status": "implemented",
+      "code_file": "crates/guimaker/src/input/mod.rs",
+      "code_symbol": "RouteContext::start_text_selection"
+    },
+    {
+      "key": "extend",
+      "kind": "action",
+      "label": "Extiende desde el ancla hasta la posición del puntero",
+      "impl_status": "implemented",
+      "code_file": "crates/guimaker/src/input/mod.rs",
+      "code_symbol": "RouteContext::start_text_selection"
+    },
+    {
+      "key": "begin",
+      "kind": "action",
+      "label": "Empieza selección en (bloque, byte) ajustada a grafemas",
+      "impl_status": "implemented",
+      "code_file": "crates/guimaker/src/input/mod.rs",
+      "code_symbol": "RouteContext::start_text_selection"
+    },
+    {
+      "key": "drag",
+      "kind": "action",
+      "label": "PointerMoved extiende y auto-desplaza el contenedor al borde",
+      "impl_status": "implemented",
+      "code_file": "crates/guimaker/src/input/select.rs",
+      "code_symbol": "auto_scroll"
+    },
+    {
+      "key": "release",
+      "kind": "decision",
+      "label": "¿La liberación fue doble o triple clic?",
+      "impl_status": "implemented",
+      "code_file": "crates/guimaker/src/input/mod.rs",
+      "code_symbol": "route"
+    },
+    {
+      "key": "word",
+      "kind": "action",
+      "label": "Doble clic selecciona la palabra completa",
+      "impl_status": "implemented",
+      "code_file": "crates/guimaker/src/input/text_selection.rs",
+      "code_symbol": "TextSelection::select_word_local"
+    },
+    {
+      "key": "block",
+      "kind": "action",
+      "label": "Triple clic selecciona el bloque o celda entera",
+      "impl_status": "implemented",
+      "code_file": "crates/guimaker/src/input/text_selection.rs",
+      "code_symbol": "TextSelection::select_binding"
+    },
+    {
+      "key": "touch",
+      "kind": "decision",
+      "label": "¿Toque largo sobre texto?",
+      "impl_status": "implemented",
+      "code_file": "crates/guimaker/src/frame.rs",
+      "code_symbol": "Ui::set_time_ms"
+    },
+    {
+      "key": "touch_select",
+      "kind": "action",
+      "label": "Inicia selección y los movimientos la extienden",
+      "impl_status": "implemented",
+      "code_file": "crates/guimaker/src/input/mod.rs",
+      "code_symbol": "route"
+    },
+    {
+      "key": "touch_scroll",
+      "kind": "action",
+      "label": "Antes del toque largo el arrastre despaza la lista",
+      "impl_status": "implemented",
+      "code_file": "crates/guimaker/src/input/select.rs",
+      "code_symbol": "scroll_by"
+    },
+    {
+      "key": "paint",
+      "kind": "action",
+      "label": "Frame consulta local_range por nodo visible solo si hay selección y pinta con ColorRole::Selection",
+      "impl_status": "implemented",
+      "code_file": "crates/guimaker/src/frame.rs",
+      "code_symbol": "Ui::paint"
+    },
+    {
+      "key": "copy",
+      "kind": "action",
+      "label": "Ui::selected_text copia desde la lista completa de bloques con \\n entre bloques",
+      "impl_status": "implemented",
+      "code_file": "crates/guimaker/src/input/text_selection.rs",
+      "code_symbol": "TextSelection::copy_blocks"
+    },
+    {
+      "key": "end",
+      "kind": "end",
+      "label": "Selección vacía o copiada; filas fuera de vista no la alteran",
+      "impl_status": "implemented",
+      "code_file": "crates/guimaker/src/input/text_selection.rs",
+      "code_symbol": "TextSelection"
+    }
+  ],
+  "edges": [
+    {"from_node": "start", "to_node": "press", "label": null, "kind": "normal"},
+    {"from_node": "press", "to_node": "c_interactive", "label": null, "kind": "normal"},
+    {"from_node": "c_interactive", "to_node": "click", "label": "sí", "kind": "normal"},
+    {"from_node": "c_interactive", "to_node": "c_shift", "label": "no", "kind": "normal"},
+    {"from_node": "c_shift", "to_node": "extend", "label": "sí", "kind": "normal"},
+    {"from_node": "c_shift", "to_node": "begin", "label": "no", "kind": "normal"},
+    {"from_node": "extend", "to_node": "drag", "label": null, "kind": "normal"},
+    {"from_node": "begin", "to_node": "drag", "label": null, "kind": "normal"},
+    {"from_node": "drag", "to_node": "release", "label": null, "kind": "normal"},
+    {"from_node": "release", "to_node": "word", "label": "doble", "kind": "normal"},
+    {"from_node": "release", "to_node": "block", "label": "triple", "kind": "normal"},
+    {"from_node": "release", "to_node": "paint", "label": "arrastre", "kind": "normal"},
+    {"from_node": "word", "to_node": "paint", "label": null, "kind": "normal"},
+    {"from_node": "block", "to_node": "paint", "label": null, "kind": "normal"},
+    {"from_node": "touch", "to_node": "touch_select", "label": "sí", "kind": "normal"},
+    {"from_node": "touch", "to_node": "touch_scroll", "label": "no", "kind": "normal"},
+    {"from_node": "touch_select", "to_node": "paint", "label": null, "kind": "normal"},
+    {"from_node": "touch_scroll", "to_node": "end", "label": null, "kind": "normal"},
+    {"from_node": "paint", "to_node": "copy", "label": "aplicación pide copiar", "kind": "normal"},
+    {"from_node": "copy", "to_node": "end", "label": null, "kind": "normal"}
+  ],
+  "loops": [],
+  "gaps": []
+}

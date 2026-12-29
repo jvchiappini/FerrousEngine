@@ -1,0 +1,184 @@
+{
+  "domain": "app",
+  "subsystem": "ferrous-text-input",
+  "slug": "session",
+  "title": "FerrousEngine: sesión de edición de texto para teclado del celular y composición",
+  "level": "feature",
+  "summary": "La aplicación publica cada cuadro el campo editado; el motor sincroniza un único elemento de texto oculto en la web, entrega reemplazos mínimos con selección y la composición en curso subrayada, enfoca dentro del gesto, y publica el alto visible de visualViewport. En escritorio usa los eventos IME de winit con la misma interfaz.",
+  "trigger": "Un cuadro de texto recibe foco; llegan eventos de composición, input, Enter o Escape; cambia el tamaño visible del navegador.",
+  "status": "draft",
+  "base_version": 0,
+  "nodes": [
+    {
+      "key": "publish",
+      "kind": "action",
+      "label": "AppContext::set_text_input publica el campo activo o None",
+      "impl_status": "implemented",
+      "code_file": "crates/ferrous_engine/src/text_input/mod.rs",
+      "code_symbol": "TextInputSession::set_request"
+    },
+    {
+      "key": "c_switching",
+      "kind": "decision",
+      "label": "¿Cambió la identidad del campo?",
+      "impl_status": "implemented",
+      "code_file": "crates/ferrous_engine/src/text_input/mod.rs",
+      "code_symbol": "TextInputSession::set_request"
+    },
+    {
+      "key": "reset",
+      "kind": "action",
+      "label": "Reinicia texto/selección/composición y pide foco",
+      "impl_status": "implemented",
+      "code_file": "crates/ferrous_engine/src/text_input/mod.rs",
+      "code_symbol": "TextInputSession::set_request"
+    },
+    {
+      "key": "c_stale",
+      "kind": "decision",
+      "label": "¿El pedido no aplicó aún los cambios del motor (texto igual al último enviado)?",
+      "impl_status": "implemented",
+      "code_file": "crates/ferrous_engine/src/text_input/mod.rs",
+      "code_symbol": "TextInputSession::set_request"
+    },
+    {
+      "key": "keep",
+      "kind": "action",
+      "label": "Conserva el documento del motor y sincroniza solo la selección",
+      "impl_status": "implemented",
+      "code_file": "crates/ferrous_engine/src/text_input/mod.rs",
+      "code_symbol": "TextInputSession::set_request"
+    },
+    {
+      "key": "sync_dom",
+      "kind": "action",
+      "label": "En wasm sincroniza el textarea oculto (fixed, opacity 0, 16 px, inputmode, enterkeyhint) y lo enfoca si corresponde",
+      "impl_status": "implemented",
+      "code_file": "crates/ferrous_engine/src/text_input/bridge.rs",
+      "code_symbol": "sync"
+    },
+    {
+      "key": "snapshot",
+      "kind": "action",
+      "label": "El navegador emite snapshots de valor y selección en composition/input",
+      "impl_status": "implemented",
+      "code_file": "crates/ferrous_engine/src/text_input/bridge.js",
+      "code_symbol": "__ferrousTextInput.sync"
+    },
+    {
+      "key": "c_composing",
+      "kind": "decision",
+      "label": "¿Hay composición en curso?",
+      "impl_status": "implemented",
+      "code_file": "crates/ferrous_engine/src/text_input/mod.rs",
+      "code_symbol": "TextInputSession::platform_snapshot"
+    },
+    {
+      "key": "composition",
+      "kind": "action",
+      "label": "Publica el rango y texto de la composición sin confirmar letras",
+      "impl_status": "implemented",
+      "code_file": "crates/ferrous_engine/src/text_input/mod.rs",
+      "code_symbol": "TextInputSession::platform_snapshot"
+    },
+    {
+      "key": "c_changed",
+      "kind": "decision",
+      "label": "¿El valor confirmado difiere del documento?",
+      "impl_status": "implemented",
+      "code_file": "crates/ferrous_engine/src/text_input/mod.rs",
+      "code_symbol": "TextInputSession::platform_snapshot"
+    },
+    {
+      "key": "replace",
+      "kind": "action",
+      "label": "Entrega Replace { range, text, selection } con el rango mínimo en bytes",
+      "impl_status": "implemented",
+      "code_file": "crates/ferrous_engine/src/text_input/mod.rs",
+      "code_symbol": "TextInputSession::platform_snapshot"
+    },
+    {
+      "key": "selection",
+      "kind": "action",
+      "label": "Entrega Selection si solo se movió el cuidado",
+      "impl_status": "implemented",
+      "code_file": "crates/ferrous_engine/src/text_input/mod.rs",
+      "code_symbol": "TextInputSession::platform_snapshot"
+    },
+    {
+      "key": "c_enter",
+      "kind": "decision",
+      "label": "¿Enter/remate de línea en campo que envía (Android 229 incluido)?",
+      "impl_status": "implemented",
+      "code_file": "crates/ferrous_engine/src/text_input/bridge.js",
+      "code_symbol": "__ferrousTextInput.sync"
+    },
+    {
+      "key": "submit",
+      "kind": "action",
+      "label": "Evita el salto de línea y entrega Submit",
+      "impl_status": "implemented",
+      "code_file": "crates/ferrous_engine/src/text_input/bridge.js",
+      "code_symbol": "submitAndStrip"
+    },
+    {
+      "key": "gesture",
+      "kind": "action",
+      "label": "pointerdown/touchend enfocan el control oculto dentro del gesto del usuario",
+      "impl_status": "implemented",
+      "code_file": "crates/ferrous_engine/src/text_input/bridge.js",
+      "code_symbol": "onGesture"
+    },
+    {
+      "key": "viewport",
+      "kind": "action",
+      "label": "visualViewport resize/scroll publica el alto visible y el desplazamiento",
+      "impl_status": "implemented",
+      "code_file": "crates/ferrous_engine/src/text_input/bridge.js",
+      "code_symbol": "reportViewport"
+    },
+    {
+      "key": "native",
+      "kind": "action",
+      "label": "En escritorio winit Ime Preedit/Commit/Disabled alimentan la misma sesión",
+      "impl_status": "implemented",
+      "code_file": "crates/ferrous_engine/src/runner/events.rs",
+      "code_symbol": "Runner::feed_ime"
+    },
+    {
+      "key": "end",
+      "kind": "end",
+      "label": "La aplicación aplica el reemplazo a su buffer o el campo queda sin sesión",
+      "impl_status": "implemented",
+      "code_file": "crates/ferrous_engine/src/context.rs",
+      "code_symbol": "AppContext::drain_text_input"
+    }
+  ],
+  "edges": [
+    {"from_node": "publish", "to_node": "c_switching", "label": null, "kind": "normal"},
+    {"from_node": "c_switching", "to_node": "reset", "label": "sí", "kind": "normal"},
+    {"from_node": "c_switching", "to_node": "c_stale", "label": "no", "kind": "normal"},
+    {"from_node": "c_stale", "to_node": "keep", "label": "sí", "kind": "normal"},
+    {"from_node": "c_stale", "to_node": "sync_dom", "label": "no", "kind": "normal"},
+    {"from_node": "reset", "to_node": "sync_dom", "label": null, "kind": "normal"},
+    {"from_node": "keep", "to_node": "sync_dom", "label": null, "kind": "normal"},
+    {"from_node": "sync_dom", "to_node": "snapshot", "label": "eventos del navegador", "kind": "normal"},
+    {"from_node": "snapshot", "to_node": "c_composing", "label": null, "kind": "normal"},
+    {"from_node": "c_composing", "to_node": "composition", "label": "sí", "kind": "normal"},
+    {"from_node": "c_composing", "to_node": "c_changed", "label": "no", "kind": "normal"},
+    {"from_node": "c_changed", "to_node": "replace", "label": "sí", "kind": "normal"},
+    {"from_node": "c_changed", "to_node": "selection", "label": "no", "kind": "normal"},
+    {"from_node": "replace", "to_node": "end", "label": null, "kind": "normal"},
+    {"from_node": "selection", "to_node": "end", "label": null, "kind": "normal"},
+    {"from_node": "composition", "to_node": "snapshot", "label": "siguiente evento", "kind": "normal"},
+    {"from_node": "submit", "to_node": "end", "label": null, "kind": "normal"},
+    {"from_node": "c_enter", "to_node": "submit", "label": "sí", "kind": "normal"},
+    {"from_node": "gesture", "to_node": "sync_dom", "label": "enfoca", "kind": "normal"},
+    {"from_node": "viewport", "to_node": "end", "label": null, "kind": "normal"},
+    {"from_node": "native", "to_node": "c_composing", "label": "IME", "kind": "normal"}
+  ],
+  "loops": [
+    {"nodes": ["snapshot", "c_composing", "composition"], "exit_condition": "compositionend/input no composing"}
+  ],
+  "gaps": []
+}
